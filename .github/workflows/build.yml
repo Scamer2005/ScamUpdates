@@ -1,0 +1,68 @@
+name: Build & Release
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Build & Test (JDK 25 / Java 17 Bytecode)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Temurin JDK 25 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Gradle-Wrapper ausfuehrbar machen
+        run: chmod +x ./gradlew
+
+      - name: Gradle und Cache einrichten
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Projekt kompilieren, testen und JAR bauen
+        run: ./gradlew clean test build --no-daemon --console=plain
+
+      - name: Testberichte hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ github.run_number }}
+          path: build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Plugin-JAR als Build-Artefakt hochladen
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScamUpdates-build-${{ github.run_number }}
+          path: dist/ScamUpdates.jar
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: GitHub Release bei Tag erstellen oder aktualisieren
+        if: success() && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/ScamUpdates.jar --clobber
+          else
+            gh release create "$TAG" dist/ScamUpdates.jar --title "$TAG" --generate-notes
+          fi
