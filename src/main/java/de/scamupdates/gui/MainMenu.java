@@ -50,8 +50,14 @@ final class MainMenu extends Menu {
                 c -> gui.openSchedules(viewer)));
         set(33, Button.of(gui.item("menu-onetime", Material.REDSTONE_TORCH, ph("countdown", cdText)).build(), Perm.SCHEDULE,
                 c -> gui.openOneTime(viewer)));
+        set(38, Button.of(gui.item("menu-server-update", Material.ANVIL).build(), Perm.UPDATE_SERVER,
+                c -> gui.openServerUpdate(viewer)));
+        set(39, Button.of(gui.item("menu-backups", Material.CHEST).build(), Perm.BACKUP,
+                c -> gui.openBackups(viewer)));
         set(40, Button.of(gui.item("menu-history", Material.WRITTEN_BOOK).build(), Perm.HISTORY,
                 c -> gui.openHistory(viewer)));
+        set(41, Button.of(gui.item("menu-settings", Material.COMPARATOR).build(), Perm.CONFIG,
+                c -> gui.openSettings(viewer)));
         closeButton();
         lastFingerprint = fingerprint();
     }

@@ -37,6 +37,11 @@ titles:
   schedules: "<gold>Geplante Neustarts <dark_gray>(<page>/<pages>)"
   schedule-edit: "<gold>Neustart-Plan <dark_gray>(<mode>)"
   onetime: "<gold>Einmaliger Neustart"
+  server-update: "<gold>Serverupdate <dark_gray>(<page>/<pages>)"
+  server-update-plan: "<gold>Serverupdate: <white><target>"
+  backups: "<gold>Backup-Verwaltung <dark_gray>(<page>/<pages>)"
+  backup-detail: "<gold>Backup: <white><name>"
+  settings: "<gold>Einstellungen <dark_gray>(<category>)"
 
 text:
   code:
@@ -62,6 +67,10 @@ text:
     minutes-prompt: "Minuten (0-59)"
     seconds-prompt: "Sekunden (0-59)"
     reason-prompt: "Neustart-Grund"
+  settings:
+    value-prompt: "Neuer Wert (<label>)"
+  server-update:
+    build-prompt: "Build-Nummer (leer = neuester stabiler)"
 
 items:
   # --- Statusanzeige (Platzhalter siehe jeweiliger Name/Lore) ---
@@ -165,6 +174,33 @@ items:
     lore:
       - "<gray>Alle Updates, Rollbacks und Neustarts"
       - "<gray>mit Ergebnis und Fehlerdetails."
+      - ""
+      - "<yellow>Klick: oeffnen"
+  menu-server-update:
+    material: ANVIL
+    name: "<aqua><bold>Vollstaendiges Serverupdate"
+    lore:
+      - "<gray>Aktualisiert Paper (inkl. MC-Versionswahl)"
+      - "<gray>und kompatible Plugins gemeinsam mit"
+      - "<gray>Server-Backup und externem JAR-Tausch."
+      - ""
+      - "<yellow>Klick: Zielversion waehlen"
+  menu-backups:
+    material: CHEST
+    name: "<gold><bold>Backups & Wiederherstellung"
+    lore:
+      - "<gray>Einzelplugin-Backups und vollstaendige"
+      - "<gray>Serverupdate-Snapshots verwalten,"
+      - "<gray>pruefen und wiederherstellen."
+      - ""
+      - "<yellow>Klick: oeffnen"
+  menu-settings:
+    material: COMPARATOR
+    name: "<yellow><bold>Einstellungen"
+    lore:
+      - "<gray>Konfiguration direkt im Spiel pruefen"
+      - "<gray>und validiert anpassen (ohne Tokens"
+      - "<gray>im Klartext anzuzeigen)."
       - ""
       - "<yellow>Klick: oeffnen"
 
@@ -778,6 +814,230 @@ items:
       - "<gray>Bereit: <white><ready>"
       - "<gray><detail>"
 
+  # --- Vollstaendiges Serverupdate ---
+  server-update-target:
+    material: PAPER
+    name: "<green><bold>Minecraft <version>"
+    lore:
+      - "<gray>Typ: <white><relation>"
+      - "<gray>Plattform: <white><compat>"
+      - "<yellow>Klick: Kompatibilitaetsplan erstellen"
+  server-update-target-downgrade:
+    material: ORANGE_DYE
+    name: "<gold><bold>Minecraft <version> <red>(Downgrade)"
+    lore:
+      - "<gray>Typ: <gold><relation>"
+      - "<gray>Plattform: <white><compat>"
+      - "<red>Warnung: Downgrade kann Daten beschaedigen!"
+      - "<yellow>Klick: Plan pruefen"
+  server-update-target-unsupported:
+    material: BARRIER
+    name: "<red><bold>Minecraft <version>"
+    lore:
+      - "<gray>Status: <red><compat>"
+      - "<gray>Ausserhalb der unterstuetzten Versionen"
+      - "<gray>(Paper 1.20.x, 1.21.x, 26.x)."
+  server-update-empty:
+    material: STRUCTURE_VOID
+    name: "<gray>Keine Paper-Versionen geladen"
+    lore: ["<gray>Klicke auf Aktualisieren oder pruefe die Verbindung."]
+  server-update-refresh:
+    material: SPYGLASS
+    name: "<aqua><bold>Versionen neu laden"
+    lore: ["<gray>Ruft verfuegbare Paper-Versionen ab."]
+  server-update-readiness:
+    material: COMPARATOR
+    name: "<aqua><bold>Swap- & Neustart-Bereitschaft"
+    lore:
+      - "<gray>Bereit: <white><ready>"
+      - "<gray>Modus: <white><mode>"
+      - "<dark_gray><detail>"
+  server-update-paper-summary:
+    material: PAPER
+    name: "<aqua><bold>Paper-Ziel: <white><target> <dark_gray>(#<build>)"
+    lore:
+      - "<gray>Aktuell: <white><from> <dark_gray>(#<from-build>)"
+      - "<gray>Uebergang: <white><relation>"
+      - "<gray>Paper-Tausch noetig: <white><swap>"
+      - "<gray>Stabilitaet: <white><channel>"
+  server-update-risks:
+    material: WRITABLE_BOOK
+    name: "<gold><bold>Risiko- & Kompatibilitaetslage"
+    lore:
+      - "<gray>Kompatible Updates: <green><compat-upd>"
+      - "<gray>Kompatibel aktuell: <aqua><compat-cur>"
+      - "<gray>Kompatibilitaet unbekannt: <yellow><unknown>"
+      - "<gray>Inkompatibel: <red><incompat>"
+      - "<gray>Kein Release / Ausgeschlossen: <gray><other>"
+  server-update-plugin-compat:
+    material: LIME_DYE
+    name: "<green><bold><plugin> <dark_gray>[<selected>]"
+    lore:
+      - "<gray>Installiert: <white><from> <dark_gray>-> <green><to>"
+      - "<gray>Status: <green><status>"
+      - "<dark_gray><detail>"
+      - "<yellow>Klick: Auswahl fuer Update umschalten"
+  server-update-plugin-unknown:
+    material: YELLOW_DYE
+    name: "<yellow><bold><plugin> <dark_gray>[<selected>]"
+    lore:
+      - "<gray>Installiert: <white><from> <dark_gray>| <gray>Ziel: <yellow><to>"
+      - "<gray>Status: <yellow>Kompatibilitaet unbekannt"
+      - "<dark_gray><detail>"
+      - "<yellow>Klick: optional einschliessen / abwaehlen"
+  server-update-plugin-incompat:
+    material: RED_DYE
+    name: "<red><bold><plugin>"
+    lore:
+      - "<gray>Installiert: <white><from>"
+      - "<gray>Status: <red>Nicht kompatibel / Fehler"
+      - "<dark_gray><detail>"
+  server-update-plugin-skip:
+    material: GRAY_DYE
+    name: "<gray><bold><plugin>"
+    lore:
+      - "<gray>Installiert: <white><from>"
+      - "<gray>Status: <gray><status>"
+      - "<dark_gray><detail>"
+  server-update-start:
+    material: EMERALD_BLOCK
+    name: "<green><bold>Serverupdate jetzt ausfuehren"
+    lore:
+      - "<gray>Erstellt vollstaendiges Server-Backup,"
+      - "<gray>laedt Paper + <count> Plugin(s) und"
+      - "<gray>tauscht die Paper-JAR extern nach Stopp."
+      - "<yellow>Klick: mit Einmalcode bestaetigen"
+  server-update-blocked:
+    material: BARRIER
+    name: "<red><bold>Serverupdate blockiert"
+    lore:
+      - "<red>Blocker:"
+      - "<yellow><blockers>"
+
+  # --- Backup-Verwaltung ---
+  backup-server-entry:
+    material: ENDER_CHEST
+    name: "<aqua><bold>Server-Backup <white><id>"
+    lore:
+      - "<gray>Zeitpunkt: <white><date>"
+      - "<gray>Von: <white><from> <dark_gray>-> <yellow><target>"
+      - "<gray>Umfang: <white>Paper + <plugins> Plugins (<size>)"
+      - "<gray>Integritaet: <white><integrity>"
+      - "<yellow>Klick: Details, Recovery oder Loeschen"
+  backup-server-broken:
+    material: RED_SHULKER_BOX
+    name: "<red><bold>Server-Backup <white><id> <red>(beschaedigt)"
+    lore:
+      - "<gray>Zeitpunkt: <white><date>"
+      - "<gray>Von: <white><from> <dark_gray>-> <yellow><target>"
+      - "<gray>Integritaet: <red><integrity>"
+      - "<yellow>Klick: Details oder Loeschen"
+  backup-plugin-entry:
+    material: CHEST
+    name: "<gold><bold><plugin> <dark_gray>(Plugin-Backup)"
+    lore:
+      - "<gray>Gesicherte Version: <white><version>"
+      - "<gray>Datei: <white><file> <dark_gray>(<size>)"
+      - "<gray>Zeitpunkt: <white><date>"
+      - "<gray>Integritaet: <white><integrity>"
+      - "<yellow>Klick: Details, Rollback oder Loeschen"
+  backup-plugin-broken:
+    material: BARRIER
+    name: "<red><bold><plugin> <dark_gray>(beschaedigt)"
+    lore:
+      - "<gray>Gesicherte Version: <white><version>"
+      - "<gray>Integritaet: <red><integrity>"
+      - "<yellow>Klick: Loeschen"
+  backup-filter:
+    material: HOPPER
+    name: "<yellow>Filter: <white><filter>"
+    lore: ["<gray>Klick: Alle / Nur Server-Backups / Nur Plugin-Backups"]
+  backup-sort:
+    material: COMPARATOR
+    name: "<yellow>Sortierung: <white><sort>"
+    lore: ["<gray>Klick: Zeitpunkt / Name / Groesse"]
+  backup-empty:
+    material: STRUCTURE_VOID
+    name: "<gray>Keine Backups gefunden"
+    lore: ["<gray>Backups entstehen automatisch vor Updates und Serverupdates."]
+  backup-detail-info:
+    material: BOOK
+    name: "<gold><bold><title>"
+    lore:
+      - "<gray>Typ: <white><type>"
+      - "<gray>Vorgangs-ID / Plugin: <white><id>"
+      - "<gray>Version / Stand: <white><version>"
+      - "<gray>Erstellt: <white><date>"
+      - "<gray>Groesse: <white><size>"
+      - "<gray>Integritaet: <white><integrity>"
+  backup-restore-all:
+    material: EMERALD
+    name: "<green><bold>Vollstaendig wiederherstellen (Paper + Plugins)"
+    lore:
+      - "<gray>Stellt Plugins und vorherige Paper-JAR"
+      - "<gray>aus diesem Snapshot kontrolliert wieder her."
+      - "<yellow>Klick: mit Einmalcode bestaetigen"
+  backup-restore-plugins:
+    material: ENCHANTED_BOOK
+    name: "<aqua><bold>Nur Plugins wiederherstellen"
+    lore:
+      - "<gray>Stellt nur die gesicherten Plugin-JARs"
+      - "<gray>wieder her (laesst Paper unveraendert)."
+      - "<yellow>Klick: mit Einmalcode bestaetigen"
+  backup-restore-paper:
+    material: PAPER
+    name: "<gold><bold>Backup-Rollback vormerken"
+    lore:
+      - "<gray>Merkt die gesicherte JAR fuer den"
+      - "<gray>naechsten Serverneustart vor."
+      - "<yellow>Klick: mit Einmalcode bestaetigen"
+  backup-delete:
+    material: RED_CONCRETE
+    name: "<red><bold>Backup loeschen"
+    lore: ["<gray>Entfernt dieses Backup dauerhaft (mit Bestaetigung)."]
+
+  # --- Einstellungs-GUI ---
+  settings-cat:
+    material: BOOK
+    name: "<gold><bold><category>"
+    lore:
+      - "<gray><description>"
+      - "<yellow>Klick: Bereich oeffnen"
+  settings-toggle-on:
+    material: LIME_DYE
+    name: "<green><bold><label>: <white>EIN"
+    lore:
+      - "<gray>Pfad: <dark_gray><path>"
+      - "<gray><description>"
+      - "<yellow>Klick: ausschalten"
+  settings-toggle-off:
+    material: GRAY_DYE
+    name: "<gray><bold><label>: <red>AUS"
+    lore:
+      - "<gray>Pfad: <dark_gray><path>"
+      - "<gray><description>"
+      - "<yellow>Klick: einschalten"
+  settings-value:
+    material: PAPER
+    name: "<aqua><bold><label>: <white><value>"
+    lore:
+      - "<gray>Pfad: <dark_gray><path>"
+      - "<gray><description>"
+      - "<yellow>Klick: Wert per Eingabe aendern"
+  settings-enum:
+    material: REPEATER
+    name: "<yellow><bold><label>: <white><value>"
+    lore:
+      - "<gray>Pfad: <dark_gray><path>"
+      - "<gray><description>"
+      - "<yellow>Klick: naechste Option waehlen"
+  settings-readonly:
+    material: IRON_BARS
+    name: "<red><bold><label>: <gray><value>"
+    lore:
+      - "<gray>Pfad: <dark_gray><path>"
+      - "<dark_gray><description>"
+
 design-labels:
   filter-all: "Alle"
   filter-updates: "Nur Updates"
@@ -806,6 +1066,12 @@ design-labels:
   lib-sort-status: "Status"
   lib-sort-updates: "Updates zuerst"
   lib-sort-backup: "Backup zuerst"
+  backup-filter-all: "Alle Backups"
+  backup-filter-server: "Nur Server-Backups"
+  backup-filter-plugin: "Nur Plugin-Backups"
+  backup-sort-newest: "Neueste zuerst"
+  backup-sort-name: "Name / ID (A-Z)"
+  backup-sort-size: "Groesse (absteigend)"
   freq-hourly: "Stuendlich"
   freq-daily: "Taeglich"
   freq-weekly: "Woechentlich"

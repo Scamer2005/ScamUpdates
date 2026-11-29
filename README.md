@@ -1,29 +1,28 @@
 # ScamUpdates
 
-Update-Manager für Paper **1.20 bis 1.21.x**: erkennt installierte Plugins, sucht Updates (Modrinth, Hangar, SpigotMC/Spiget, GitHub Releases, Jenkins, direkte Links), lädt sie geprüft nach `plugins/update/`, sichert die alte JAR in `plugins/update-backup/`, bietet Rollback, ein Menü (GUI) und löst Neustarts über **Crafty Controller** oder lokal per `/restart` aus.
+Update-Manager für Paper **1.20.x, 1.21.x und 26.x**: erkennt installierte Plugins, sucht Updates (Modrinth, Hangar, SpigotMC/Spiget, GitHub Releases, Jenkins, direkte Links), lädt sie geprüft nach `plugins/update/`, aktualisiert auf Wunsch Paper und Plugins gemeinsam über einen externen Java-17-Helfer, sichert vorab in `plugins/update-backup/` und `plugins/ScamUpdates/server-backups/`, bietet Rollback, Backup- und Einstellungs-GUIs und steuert Neustarts über **Crafty Controller** oder lokal.
 
 > ## Status (bitte lesen)
-> In Schritt 1 wurden Build-System (Gradle-Wrapper 9.2.0, JDK 25, Java-17-Bytecode) und Basis-Tests verifiziert. In Schritt 2 wurden die **Crafty-Isolation** (Crafty komplett optional und fehlerisoliert), die saubere Trennung des **Offline-Betriebs** (`ACTIVE_OFFLINE`) sowie die Grundlagen fuer Warteschlange, Einzel-Updates und Neustart-Planung umgesetzt. In Schritt 3 wurden die vollständige **Update-Warteschlange** (`queue.yml` + GUI/Aktionen), die **Einzelplugin-Verwaltung** (Plugin-Bibliothek, Detailansicht, Kandidatenwahl, `downloadSingle`), die **wiederkehrenden geplanten Neustarts** (`Europe/Berlin`, DST-sicher) und **einmalige Neustarts** (Presets, benutzerdefinierte H/M/S-Eingabe, Live-Vorschau, Wiederaufnahme nach Neustart) vollständig implementiert und per JUnit 5 getestet. Auf einem echten Paper-Server (`1.20`–`1.21.x`) noch **nicht** getestet sind: Live-GUI-Rendering, Amboss-Eingabe/Bestätigung, echter `/restart` und Live-Neustarts.
+> Die Schritte 1–4 sind vollständig implementiert. **Schritt 4** ergänzt das **vollständige Serverupdate** (Paper-Zielversion + Plugin-Kompatibilität + gemeinsame Transaktion), den sicheren externen **Paper-JAR-Austausch** (`PaperSwapHelper` mit Linux-/Windows-Startskript oder Crafty `stop_server`/`start_server`), atomare **Server-Backup-Snapshots** (`plugins/ScamUpdates/server-backups/<opId>/`), die **Backup-Übersichts-GUI**, die **Einstellungs-GUI** sowie **Post-Restart-Verifikation** und Recovery.
+> **Ehrlicher Teststand:** Sämtliche Kernlogik, API-Parsing, Sicherheitsprüfungen, Snapshot-Backups, Einstellungsvalidierung sowie der externe Swap-Helfer (inkl. echter Kind-JVM mit Warten auf Prozessende, Skript-Relaunch und automatischem Rollback bei Manipulation unter Linux) sind per **JUnit 5** automatisiert getestet. Auf einem echten Live-Server mit realer Crafty-Instanz bzw. Windows-`.bat`-Host noch **nicht** praktisch getestet sind: Live-Menü-/Amboss-Rendering, Live-Crafty-`stop_server`/`start_server` und Live-Windows-Paper-Swap.
 
-## Neu in diesem Stand
+## Funktionsübersicht
 
 | Bereich | Stand |
 |---|---|
-| Versionsbereich 1.20–1.21.x mit Kompatibilitätsstatus (`getestet`/`ungetestet`/`zu alt`/`zu neu`) | gebaut & per JUnit 5 geprüft (ohne Live-Server) |
-| Crafty **optional & isoliert** (`crafty.enabled: false` → lokal `/restart`; Crafty-Fehler deaktivieren nur Crafty, nie das Hauptplugin) | umgesetzt & per JUnit 5 (Mock-Server) getestet |
-| **Offline-Betrieb (`ACTIVE_OFFLINE`)**: lokale Befehle/Backups/Restore/Neustart/Warteschlange/Zeitpläne bleiben nutzbar; Online-Funktionen erholen sich automatisch | umgesetzt & per JUnit 5 getestet |
-| **Update-Warteschlange (`queue.yml`, `QueueService`)**: Vormerken, Start-/Zyklus-Prüfung, **Jetzt aktualisieren** / **Später** / **Nicht mehr erinnern**, Mehrdeutigkeiten mit **Keins davon**, Fehlerschutz | umgesetzt & per JUnit 5 getestet |
-| **Einzelplugin-Verwaltung**: Plugin-Bibliothek (Seiten, Amboss-Suche, Filter, Sortierung), Detailansicht, `downloadSingle`, Quellenwahl, Ausschluss, Backup-Restore | umgesetzt & per JUnit 5 getestet (ohne Live-GUI) |
-| **Geplante & einmalige Neustarts (`restarts.yml`, `RestartCoordinator`)**: Stündlich/Täglich/Wöchentlich/Mehrere Tage in `Europe/Berlin`, Konfliktprüfung, 7 Presets (inkl. `Sofort`), Custom H/M/S mit Vorschau, konfigurierbare Warnzeiten | umgesetzt & per JUnit 5 getestet (ohne Live-GUI) |
-| Kompakte `config.yml`, `gui.yml`, Migration (inkl. Kommentar-Aktualisierung) | gebaut & per JUnit 5 getestet |
-| Vorgangsverwaltung (IDs, Status, Doppelstart-Schutz, neustartsicher) | gebaut & per JUnit 5 getestet |
-| Update-Protokoll (`history.jsonl`, Aufbewahrung, Token-Schwärzung) | gebaut & per JUnit 5 getestet |
-| Paper-Prüfung über den PaperMC-Downloaddienst (Fill v3) für Status und Update-Check | gebaut & Parsing per JUnit 5 getestet |
-| GUI-System: Hauptmenü, Update-Check-Menü, Ergebnisliste, Bibliothek, Detailansicht, Kandidatenwahl, Warteschlange, Zeitpläne/Editor, Einmaliger Neustart, Protokoll-Menü | kompiliert & Logik getestet; Live-Optik auf Paper-Server ungetestet |
-| Einmalcode per Amboss-Fenster (Chat-Fallback) für Bestätigungen | Logik per JUnit 5 getestet; Amboss-UI ungetestet |
-| `/update` = `/scamupdates`, Permissions (`update.single`, `queue`, `schedule`, …), `history` | kompiliert; Ingame-Verhalten ungetestet |
+| Versionsbereich **1.20.x, 1.21.x, 26.x** (unbekannte zukünftige Hauptversionen blockiert) | gebaut & per JUnit 5 geprüft |
+| Crafty **optional & isoliert** (`crafty.enabled: false` → lokal; Fehler deaktivieren nur Crafty) | umgesetzt & per JUnit 5 (Mock-Server) getestet |
+| **Offline-Betrieb (`ACTIVE_OFFLINE`)**: lokale Befehle/Backups/Restore/Neustart/Warteschlange/Zeitpläne/Settings bleiben nutzbar | umgesetzt & per JUnit 5 getestet |
+| **Vollständiges Serverupdate (`serverupdate`)**: Paper-Zielwahl, Upgrade/Downgrade-Check, Plugin-Kompatibilitätsprüfung, gemeinsame Transaktion | umgesetzt & per JUnit 5 (Mock-Server + echter Swap-Subprozess) getestet; Live-Server-Shutdown ungetestet |
+| **Externer Paper-JAR-Austausch (`PaperSwapHelper`)**: isolierte Java-17-Hilfs-JAR, SHA-256-Prüfung, automatischer Rollback, Skript/Crafty-Neustart | umgesetzt & per Kind-JVM unter Linux getestet; Live-Windows-/Live-Crafty-Host ungetestet |
+| **Server-Backup-Snapshots (`server-backups/<opId>/`)** + **Backup-Übersichts-GUI** | umgesetzt & per JUnit 5 getestet; Live-GUI-Optik ungetestet |
+| **Einstellungs-GUI (`settings`)**: Kategorien, Toggles, Anvil/Chat-Eingabe, serverseitige Validierung, Secret-Schreibschutz | Validierung/Config-Speicherung per JUnit 5 getestet; Live-GUI-Interaktion ungetestet |
+| **Update-Warteschlange (`queue.yml`, `QueueService`)**: Vormerken, Start-/Zyklus-Prüfung, Jetzt aktualisieren/Später/Nicht mehr erinnern | umgesetzt & per JUnit 5 getestet |
+| **Einzelplugin-Verwaltung**: Plugin-Bibliothek, Detailansicht, `downloadSingle`, Kandidatenwahl, Ausschluss, Backup-Restore | umgesetzt & per JUnit 5 getestet (ohne Live-GUI) |
+| **Geplante & einmalige Neustarts (`restarts.yml`, `RestartCoordinator`)**: `Europe/Berlin` (DST-sicher), Presets, Custom H/M/S, Wiederaufnahme | umgesetzt & per JUnit 5 getestet (ohne Live-GUI) |
+| Kompakte `config.yml` (v3), `gui.yml`, Migration, `history.jsonl`, `operations.yml` | gebaut & per JUnit 5 getestet |
 
-**Noch nicht umgesetzt** (folgt erst nach Freigabe von Schritt 4): Gesamtes Serverupdate (Paper + Plugins in einem Vorgang), Paper-JAR-Austausch, Backup-Übersichts-GUI und Einstellungs-GUI. Diese Bereiche sind noch nicht aktiv; bestehende CLI-Befehle (`backup list`, `backup delete`, `restore`, `config reload`) bleiben normal nutzbar.
+Ausführliche Details zum Serverupdate und externen Paper-Swap stehen in [`docs/SERVER-UPDATE.md`](docs/SERVER-UPDATE.md).
 
 ## Bauen
 
@@ -31,11 +30,11 @@ Build über den mitgelieferten Gradle-Wrapper (`./gradlew clean test build` unte
 
 ## Version, Java, Linux
 
-* **Unterstützt:** Minecraft 1.20 bis 1.21.x. Neuere Versionen (1.22, 26.x) und ältere als 1.20 führen **nicht** zum Absturz; ScamUpdates läuft weiter, zeigt aber den Status „nicht unterstützt“ (Log, `/scamupdates status`, Menü).
+* **Unterstützt:** Paper **1.20.x**, **1.21.x** und **26.x**. Ältere Versionen (< 1.20) und unbekannte zukünftige Hauptversionen (z. B. `1.22`, `27.x`) führen **nicht** zum Absturz, werden aber klar als nicht unterstützt markiert und für Serverupdates gesperrt.
 * **„Getestet“** wird nur angezeigt, wenn du die Version unter `compat.tested-versions` einträgst. Der Code behauptet von sich aus keine getestete Unterstützung.
 * **Versionsabhängiges** ist isoliert: Plugin-Metadaten (`PluginMeta` oder `PluginDescriptionFile`, nur eine Variante wird geladen), Item-Flags (per `valueOf`), Amboss-Text (Reflection auf `AnvilView`/`AnvilInventory`). Gemeinsamer Code greift nie auf `InventoryView` zu (Klasse/Interface-Wechsel in 1.21), sondern vergleicht nur Inventar-Instanzen. `plugin.yml` deklariert `api-version: '1.20'`.
-* **Java-Kompatibilität:** Gebaut wird mit **JDK 25**, der erzeugte Bytecode hat jedoch **Java-17-Ziel** (`class file major version 61`), sodass Paper 1.20–1.20.4 (Java 17), Paper 1.20.5–1.21.x (Java 21) und Java-25-Server gleichermaßen unterstützt werden. Ein Praxistest sehr alter Paper-1.20-Builds unter Java 25 steht noch aus.
-* Linux: nichts Besonderes nötig. Für den lokalen Neustart muss das `restart-script` aus der `spigot.yml` existieren.
+* **Java-Kompatibilität:** Gebaut wird mit **JDK 25**, der erzeugte Bytecode hat jedoch **Java-17-Ziel** (`class file major version 61`), sodass Paper 1.20–1.20.4 (Java 17), Paper 1.20.5–1.21.x (Java 21) und Java-25-Server (`26.x`) gleichermaßen unterstützt werden.
+* Linux / Windows: Für den lokalen Neustart und den externen Paper-JAR-Austausch wird ein Startskript (`server-update.start-script`, `spigot.yml` oder eindeutiges `start.sh`/`start.bat`) oder optional Crafty Controller benötigt.
 
 ## Crafty Controller optional
 
@@ -55,14 +54,17 @@ Build über den mitgelieferten Gradle-Wrapper (`./gradlew clean test build` unte
 
 ## Menü (GUI)
 
-`/scamupdates` oder `/update` ohne Argumente öffnet das Hauptmenü (nur für Spieler; die Konsole bekommt die Hilfe). Aufbau: Statusleiste (Minecraft-Version mit Kompatibilitätsstatus, Paper-Build und neuester stabiler Build, Pluginanzahl, Updates, Serversteuerung mit Klick „Verbindung prüfen“, Neustart-/Warteschlangen-Status mit aktivem Countdown und nächstem Zeitplan), darunter die 6 Funktionsbereiche:
+`/scamupdates` oder `/update` ohne Argumente öffnet das Hauptmenü (nur für Spieler; die Konsole bekommt die Hilfe). Aufbau: Statusleiste (Minecraft-Version mit Kompatibilitätsstatus, Paper-Build und neuester stabiler Build, Pluginanzahl, Updates, Serversteuerung mit Klick „Verbindung prüfen“, Neustart-/Warteschlangen-Status mit aktivem Countdown und nächstem Zeitplan), darunter die 9 Funktionsbereiche:
 
 * **Update-Check:** Schnellprüfung oder detaillierte Prüfung mit Fortschrittsbalken, Abbruch per Barrier-Button und filterbarer Ergebnisliste.
+* **Vollständiges Serverupdate (`serverupdate`):** Paper-Zielversion wählen (inkl. Downgrade-/Versionswarnungen), Kompatibilität aller Plugins zur Zielversion prüfen (unbekannte Kompatibilität wird explizit gewarnt), ausgewählte Plugins & neue Paper-JAR gemeinsam laden/stagen und über `PaperSwapHelper` sicher austauschen.
+* **Backups (`Backup-Übersichts-GUI`):** Getrennte Ansicht von vorgangsbezogenen **Server-Snapshots** und **Einzelplugin-Backups** mit Größe, Datum, Vorgangs-ID, SHA-256-Integritätsstatus, Filter/Sortierung sowie Detailansicht für Wiederherstellung und Löschen.
 * **Einzelplugin-Verwaltung (`Plugin-Bibliothek` & `Detailansicht`):** Alle installierten Plugins mit Version, letzter bekannter Version, Quelle, Status, Kompatibilität und Backup-Info; Seitenwechsel, Amboss-Suche, Statusfilter, Sortierung; pro Plugin Einzelprüfung, Einzeldownload (`downloadSingle`), Kandidatenauswahl (inkl. **Keins davon**), Warteschlangen-Steuerung, Ausschluss/Wiederaufnahme und Backup-Wiederherstellung.
+* **Einstellungen (`settings`):** Kategorisierte Bearbeitung der `config.yml`- und `gui.yml`-Optionen per Klick-Toggle oder Amboss-/Chat-Eingabe mit serverseitiger Validierung und Schreibschutz für Geheimnisse/Tokens.
 * **Update-Warteschlange:** Dauerhaft vorgemerkte Plugins (`queue.yml`), automatische Prüfung beim Start und bei Update-Checks, Admin-Aktionen **Jetzt aktualisieren**, **Später** (`queue.snooze-minutes`) und **Nicht mehr erinnern**, Mehrdeutigkeits-Auswahl mit **Keins davon**.
 * **Geplante Neustarts & Editor:** Wiederkehrende Pläne (`HOURLY`, `DAILY`, `WEEKLY`, `MULTI_DAY`) in `Europe/Berlin` (DST-sicher), Wochentags-Auswahl, Konflikt- und Duplikatprüfung, Aktivieren/Deaktivieren/Löschen.
-* **Einmaliger Neustart:** 7 Presets (**Sofort** ohne Warnphase, 10s, 1m, 5m, 10m, 30m, 1h), benutzerdefinierte Eingabe (Stunden/Minuten/Sekunden + Grund) per Amboss mit Live-Vorschau von Dauer und Zielzeit, Abbruch-Button und Bereitschaftsanzeige. Ein neuer Countdown ersetzt immer einen vorherigen; nach einem Neustart wird ein noch offener einmaliger Countdown fortgesetzt, abgelaufene werden verworfen.
-* **Protokoll:** Alle Updates, Rollbacks, Backup-Löschungen, Warteschlangen-Aktionen, Zeitpläne und Neustarts, sortierbar (neueste, älteste, Probleme zuerst).
+* **Einmaliger Neustart:** 7 Presets (**Sofort** ohne Warnphase, 10s, 1m, 5m, 10m, 30m, 1h), benutzerdefinierte Eingabe (Stunden/Minuten/Sekunden + Grund) per Amboss mit Live-Vorschau von Dauer und Zielzeit, Abbruch-Button und Bereitschaftsanzeige.
+* **Protokoll:** Alle Updates, Serverupdates, Rollbacks, Backup-Löschungen, Warteschlangen-Aktionen, Zeitpläne und Neustarts, sortierbar (neueste, älteste, Probleme zuerst).
 * Alle Klicks werden serverseitig auf Pluginzustand, Berechtigung und `click-cooldown-ms` geprüft. Items sind nicht entnehmbar; Drag, Shift-Klick und Zahlentasten sind gesperrt.
 * **Items und Köpfe:** Standardmäßig werden Materialien verwendet (Farbstoffe als Statusfarben). Custom-Köpfe sind pro Item über `texture` in der `gui.yml` möglich (Base64 oder `textures.minecraft.net`-URL; andere Hosts werden abgelehnt). Es werden **keine erfundenen Texturwerte** mitgeliefert. Plugin-Icons als Köpfe sind technisch nicht möglich.
 * Die Optik wurde nicht gesehen; Anpassungen laufen über `gui.yml` (Titel, Materialien, Namen, Lores, Sounds, Design).
@@ -87,18 +89,20 @@ Alle Befehle beginnen mit `/scamupdates` (Alias `/scamu`) oder `/update`; beide 
 | `help`, `status`, `list [updates\|all] [Seite]`, `match [Plugin]` | `scamupdates.check` | Hilfe, Status, Listen, offene Zuordnungen |
 | `check` | `scamupdates.check` | Updates suchen (ohne Bestätigung, mit Wartezeit gegen API-Limits) |
 | `download` | `scamupdates.download` | Gefundene Updates laden und vormerken (Einmalcode) |
-| `restore <Plugin\|all>` | `scamupdates.restore` | Rollback (Einmalcode) |
-| `backup list [Seite]` / `backup delete <Plugin\|all>` | `scamupdates.backup` / `scamupdates.backup.delete` | Backups anzeigen / löschen (Einmalcode) |
+| `restore <Plugin\|all>` / `restore server <opId> [plugins\|full]` | `scamupdates.restore` | Rollback von Einzelplugins oder Server-Snapshots (Einmalcode) |
+| `backup list [Seite]` / `backup delete <Plugin\|all>` / `backup server [list\|delete <opId\|all>]` | `scamupdates.backup` / `scamupdates.backup.delete` | Plugin-Backups und Server-Snapshots anzeigen / löschen (Einmalcode) |
 | `restart` | `scamupdates.restart` | Neustart über Crafty oder `/restart`, mit Vorprüfung |
+| `serverupdate [plan <MC> [Build]\|start <MC> [Build]]` | `scamupdates.update.server` | Vollständiges Serverupdate-Menü öffnen, planen oder bestätigen & starten |
 | `single [check\|update <Plugin>]` | `scamupdates.update.single` | Plugin-Bibliothek öffnen oder einzelnes Plugin prüfen/updaten (Einmalcode bei Download) |
 | `queue [list\|add\|remove\|later\|dismiss\|update\|check\|download]` | `scamupdates.queue` | Update-Warteschlange öffnen, verwalten, zurückstellen, entfernen oder laden |
 | `schedule [list\|add\|toggle\|remove\|onetime\|cancel]` | `scamupdates.schedule` | Wiederkehrende Pläne & einmalige Neustarts verwalten (ohne Einmalcode) |
 | `history` | `scamupdates.history` | Protokoll (Menü bzw. letzte 10 Einträge im Chat) |
+| `settings` | `scamupdates.config` | Einstellungs-GUI öffnen |
 | `config reload` | `scamupdates.config` | Config und `gui.yml` neu laden, Startprüfungen wiederholen |
 | `sources`, `exclude`/`include <Plugin>`, `pick <Plugin> <Nr>` | `scamupdates.sources` | Quellen, Ausschlüsse, Zuordnung |
 | `confirm <Code>`, `cancel [Code]`, `later` | – (code-gebunden) | Bestätigen, abbrechen, später |
 
-Berechtigungen im Detail: `scamupdates.check`, `scamupdates.download`, `scamupdates.update.plugins`, `scamupdates.update.single`, `scamupdates.queue`, `scamupdates.schedule`, `scamupdates.restore`, `scamupdates.backup`, `scamupdates.backup.delete`, `scamupdates.restart`, `scamupdates.history`, `scamupdates.config`, `scamupdates.sources`, `scamupdates.update.server` (reserviert für Schritt 4). `scamupdates.admin` (Standard: OP) enthält alle; `scamupdates.notify` steuert Join- und Warteschlangen-Benachrichtigungen sowie Status-/Warnmeldungen. Befehle und Menü verwenden dieselben Prüfungen; die Berechtigung wird beim Klick und bei der Einlösung des Codes erneut geprüft. Nur Spieler und die Konsole dürfen Befehle ausführen.
+Berechtigungen im Detail: `scamupdates.check`, `scamupdates.download`, `scamupdates.update.plugins`, `scamupdates.update.single`, `scamupdates.update.server`, `scamupdates.queue`, `scamupdates.schedule`, `scamupdates.restore`, `scamupdates.backup`, `scamupdates.backup.delete`, `scamupdates.restart`, `scamupdates.history`, `scamupdates.config`, `scamupdates.sources`. `scamupdates.admin` (Standard: OP) enthält alle; `scamupdates.notify` steuert Join- und Warteschlangen-Benachrichtigungen sowie Status-/Warnmeldungen (inkl. Hinweise zu fehlgeschlagenen Serverupdates/Rollbacks). Befehle und Menü verwenden dieselben Prüfungen; die Berechtigung wird beim Klick und bei der Einlösung des Codes erneut geprüft. Nur Spieler und die Konsole dürfen Befehle ausführen.
 
 **Alias-Kollision `/update`:** Belegt ein anderes Plugin `/update`, behält dieses den Namen; ScamUpdates warnt im Log, der Alias ist dann als `/scamupdates:update` erreichbar.
 
@@ -140,8 +144,8 @@ Zuordnung: manuelle Config, gespeicherte Zuordnung/Ausschluss, Links in Website/
 
 ## Dateien in `plugins/ScamUpdates/`
 
-`config.yml`, `gui.yml`, `matches.yml`, `transactions.yml`, `operations.yml`, `queue.yml`, `restarts.yml`, `history.jsonl`, `notified.yml`, `logs/scamupdates.log`, `tmp/` (wird beim Start geleert).
+`config.yml`, `gui.yml`, `matches.yml`, `transactions.yml`, `server-update.yml`, `operations.yml`, `queue.yml`, `restarts.yml`, `history.jsonl`, `notified.yml`, `server-backups/<opId>/`, `swap-helper/<opId>/`, `swap-result-<opId>.properties`, `logs/scamupdates.log`, `logs/swap-helper-<opId>.log`, `tmp/` (wird beim Start geleert).
 
 ## Tests
 
-JUnit 5 (`./gradlew test`): Versionsvergleich und Minecraft-Matching, JAR-Validierung, Download-Pipeline (manipulierte/falsche JARs lassen installierte JAR und Backup unberührt), Einzelplugin-Update (`checkSingle`, `downloadSingle`, Fehlerschutz, `OperationLock`), Update-Warteschlange (`UpdateQueueStore`, `QueueService`, Persistenz, Duplikatschutz, Später/Nicht mehr erinnern, Mehrdeutigkeit/Keins davon), Backup/Staging, Rollback (auch im Offline-Betrieb), Bestätigungen (Spielerbindung, Ablauf, Einmaligkeit, Codelänge), Permissions und Online-/Offline-Befehlstrennung (`CommandPolicy`), Internetprüfung und Offline-Wiederherstellung (`ConnectivityGuard`), Crafty (Mock-Server) & Crafty-Isolation (`CraftyCoordinator`), Config-Migration, Plugin-Index, Zuordnung, Neustart-Vorprüfung, Zeitpläne & DST (`RestartScheduleStore` in `Europe/Berlin`, Konflikte, Presets, benutzerdefinierte H/M/S-Zeit, Warnzeiten & Wiederaufnahme in `RestartCoordinator`), Kompatibilitätsstatus, Protokoll, Vorgangsverwaltung, Paper-API-Parsing, lokaler Neustart, GUI-Filter/-Sortierung/-Parser und GUI-/Config-Ressourcen. Nicht testbar ohne echten Paper-Server: Live-Menü-Rendering, Amboss-Eingabe/Fenster, Optik und Live-Neustart.
+JUnit 5 (`./gradlew test`): Versionsvergleich und Minecraft-Matching, JAR- und Paper-JAR-Validierung (`PaperJarValidator`), Download-Pipeline, Einzelplugin-Update (`checkSingle`, `downloadSingle`, Fehlerschutz, `OperationLock`), vollständiges Serverupdate (`ServerUpdatePlanner`, `ServerUpdateService`, Zielversionen, Kompatibilitätswarnung, Partial-/All-or-nothing-Fehlerbehandlung, Snapshot-Restore), externer `PaperSwapHelper` (als echte Kind-JVM mit Warten auf PID-Ende, Skript-Relaunch, PID-Timeout-Abbruch, manipulierter JAR-Rollback und Crafty-`stdin`-Übergabe ohne Token-Leak), `ServerBackupManager` (atomare Snapshots, Manifest, Integritätsprüfung, Bereinigung, Traversal-Schutz), `PostRestartVerifier` (Plugin- und Serverupdate-Verifikation inkl. Rollback-/Fehlererkennung), Update-Warteschlange, Backup/Staging, Rollback, Bestätigungen, Permissions und Online-/Offline-Befehlstrennung (`CommandPolicy`), `ConnectivityGuard`, `CraftyClient` (inkl. `stop_server`/`start_server`) & `CraftyCoordinator`, Config-Migration (`v1`–`v3`) & Einstellungsvalidierung (`ConfigManager.updateSetting`), Plugin-Index, Zuordnung, Neustart-Vorprüfung, Zeitpläne & DST (`RestartScheduleStore` in `Europe/Berlin`, Konflikte, Presets, benutzerdefinierte H/M/S-Zeit, Warnzeiten & Wiederaufnahme in `RestartCoordinator`), Kompatibilitätsstatus (`1.20.x`, `1.21.x`, `26.x`, Ablehnung unbekannter Hauptversionen), Protokoll, Vorgangsverwaltung, Paper-API-Parsing, lokaler Neustart und GUI-/Config-Ressourcen. Nicht testbar ohne echten Paper-Server bzw. Live-Host: Live-Menü-Rendering, Amboss-Eingabe/Fenster, Live-Crafty-Stopp/Start und Live-Windows-`.bat`-Swap.

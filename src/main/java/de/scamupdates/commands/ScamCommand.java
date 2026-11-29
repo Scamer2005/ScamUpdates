@@ -2,6 +2,7 @@ package de.scamupdates.commands;
 
 import de.scamupdates.ScamUpdates;
 import de.scamupdates.backup.BackupManager;
+import de.scamupdates.backup.ServerBackupManager;
 import de.scamupdates.history.HistoryEntry;
 import de.scamupdates.history.HistoryStore;
 import de.scamupdates.match.MatchService;
@@ -20,6 +21,8 @@ import de.scamupdates.security.ConfirmationManager;
 import de.scamupdates.security.Perm;
 import de.scamupdates.sources.UpdateSource;
 import de.scamupdates.state.StateManager;
+import de.scamupdates.update.ServerUpdatePlanner;
+import de.scamupdates.update.ServerUpdateService;
 import de.scamupdates.update.UpdateService;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
@@ -105,6 +108,8 @@ public final class ScamCommand implements TabExecutor {
                 case "queue" -> queue(sender, args);
                 case "single" -> single(sender, args);
                 case "schedule" -> schedule(sender, args);
+                case "serverupdate" -> serverUpdate(sender, args);
+                case "settings" -> settings(sender);
                 case "confirm" -> confirm(sender, args);
                 case "cancel" -> cancel(sender, args);
                 case "later" -> msg.send(sender, "later");
@@ -122,6 +127,16 @@ public final class ScamCommand implements TabExecutor {
     }
 
     // ------------------------------------------------------------- Bestaetigung
+
+    public void confirmOrRunDirect(CommandSender sender, String action, Perm perm, String questionKey,
+                                   TagResolver[] qres, Runnable run) {
+        if (perm != null && !perm.allows(n -> sender.hasPermission(n))) {
+            msg.send(sender, "no-permission");
+            msg.playSound(sender, "error");
+            return;
+        }
+        confirmOrRun(sender, action, perm, questionKey, qres, run);
+    }
 
     private void confirmOrRun(CommandSender sender, String action, Perm perm, String questionKey,
                               TagResolver[] qres, Runnable run) {
@@ -364,7 +379,11 @@ public final class ScamCommand implements TabExecutor {
     // ----------------------------------------------------------------- restore
 
     private void restore(CommandSender sender, String[] args) {
-        if (args.length < 2) { msg.send(sender, "usage", ph("usage", "/scamupdates restore [Plugin|all]")); return; }
+        if (args.length < 2) { msg.send(sender, "usage", ph("usage", "/scamupdates restore [Plugin|all|server <Snapshot-ID>]")); return; }
+        if (args[1].equalsIgnoreCase("server")) {
+            restoreServer(sender, args);
+            return;
+        }
         boolean all = args[1].equalsIgnoreCase("all");
         List<String> names = all ? List.of() : List.of(args[1]);
         if (all && plugin.backups().list().isEmpty()) { msg.send(sender, "restore.none-available"); return; }
@@ -415,10 +434,52 @@ public final class ScamCommand implements TabExecutor {
         }));
     }
 
+    private void restoreServer(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            msg.send(sender, "usage", ph("usage", "/scamupdates restore server <Snapshot-ID> [all|plugins]"));
+            return;
+        }
+        if (plugin.serverBackups() == null) {
+            msg.send(sender, "restore.none-available");
+            return;
+        }
+        Optional<ServerBackupManager.Snapshot> snapOpt = plugin.serverBackups().get(args[2]);
+        if (snapOpt.isEmpty()) {
+            msg.send(sender, "restore.failed", ph("plugin", args[2]), ph("error", "Server-Snapshot nicht gefunden"));
+            return;
+        }
+        ServerBackupManager.Snapshot snap = snapOpt.get();
+        ServerBackupManager.IntegrityReport ir = plugin.serverBackups().verify(snap);
+        if (!ir.ok()) {
+            msg.send(sender, "restore.failed", ph("plugin", snap.opId()),
+                    ph("error", "Server-Snapshot beschaedigt: " + String.join(", ", ir.problems())));
+            return;
+        }
+        boolean restorePaper = args.length < 4 || !args[3].equalsIgnoreCase("plugins");
+        if (args.length >= 4 && !args[3].equalsIgnoreCase("plugins") && !args[3].equalsIgnoreCase("all")) {
+            msg.send(sender, "usage", ph("usage", "/scamupdates restore server <Snapshot-ID> [all|plugins]"));
+            return;
+        }
+        confirmOrRun(sender, "restore", Perm.RESTORE, "server-restore",
+                new TagResolver[]{ph("snapshot", snap.opId()),
+                        ph("target", snap.fromMc() + (snap.fromBuild() > 0 ? " #" + snap.fromBuild() : "")),
+                        ph("paper", restorePaper ? snap.paperFile() : "nein"),
+                        ph("plugins", snap.plugins().size())},
+                () -> executeServerRestore(sender, snap.opId(), restorePaper, Set.of()));
+    }
+
     // ------------------------------------------------------------------ backup
 
     private void backup(CommandSender sender, String[] args) {
-        if (args.length < 2) { msg.send(sender, "usage", ph("usage", "/scamupdates backup list|delete [Plugin|all]")); return; }
+        if (args.length == 1 && sender instanceof Player p && plugin.gui() != null && plugin.gui().enabled()) {
+            plugin.gui().openBackups(p);
+            return;
+        }
+        if (args.length < 2) { msg.send(sender, "usage", ph("usage", "/scamupdates backup list|delete [Plugin|all] | server list|delete <ID|all>")); return; }
+        if (args[1].equalsIgnoreCase("server")) {
+            backupServer(sender, args);
+            return;
+        }
         if (args[1].equalsIgnoreCase("list")) {
             int page = 1;
             if (args.length >= 3) {
@@ -452,8 +513,69 @@ public final class ScamCommand implements TabExecutor {
                         () -> runDelete(sender, name));
             }
         } else {
-            msg.send(sender, "usage", ph("usage", "/scamupdates backup list|delete [Plugin|all]"));
+            msg.send(sender, "usage", ph("usage", "/scamupdates backup list|delete [Plugin|all] | server list|delete <ID|all>"));
         }
+    }
+
+    private void backupServer(CommandSender sender, String[] args) {
+        if (plugin.serverBackups() == null) { msg.send(sender, "backup.empty"); return; }
+        String sub = args.length < 3 ? "list" : args[2].toLowerCase(Locale.ROOT);
+        if (sub.equals("list")) {
+            List<ServerBackupManager.Snapshot> snaps = plugin.serverBackups().list();
+            if (snaps.isEmpty()) { msg.send(sender, "backup.empty"); return; }
+            DateFormat df = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
+            List<Component> lines = new ArrayList<>();
+            lines.add(msg.render("backup.header", ph("page", 1), ph("pages", 1)));
+            for (ServerBackupManager.Snapshot s : snaps) {
+                ServerBackupManager.IntegrityReport ir = plugin.serverBackups().verify(s);
+                lines.add(msg.mini("<aqua>" + s.opId() + " <gray>| " + s.fromMc() + " #" + s.fromBuild()
+                        + " -> " + s.targetMc() + " #" + s.targetBuild() + " | " + s.plugins().size() + " Plugins | "
+                        + df.format(new Date(s.createdAt())) + " | " + (ir.ok() ? "<green>OK" : "<red>FEHLER")));
+            }
+            sender.sendMessage(Component.join(JoinConfiguration.newlines(), lines));
+        } else if (sub.equals("delete")) {
+            if (args.length < 4) { msg.send(sender, "usage", ph("usage", "/scamupdates backup server delete <Snapshot-ID|all>")); return; }
+            if (args[3].equalsIgnoreCase("all")) {
+                List<ServerBackupManager.Snapshot> snaps = plugin.serverBackups().list();
+                if (snaps.isEmpty()) { msg.send(sender, "backup.empty"); return; }
+                confirmOrRun(sender, "backup-delete", Perm.BACKUP_DELETE, "backup-delete-all",
+                        new TagResolver[]{ph("count", snaps.size())}, () -> runDeleteServer(sender, null));
+            } else {
+                Optional<ServerBackupManager.Snapshot> snap = plugin.serverBackups().get(args[3]);
+                if (snap.isEmpty()) { msg.send(sender, "backup.none-for", ph("plugin", args[3])); return; }
+                String id = snap.get().opId();
+                confirmOrRun(sender, "backup-delete", Perm.BACKUP_DELETE, "server-backup-delete",
+                        new TagResolver[]{ph("snapshot", id)}, () -> runDeleteServer(sender, id));
+            }
+        } else {
+            msg.send(sender, "usage", ph("usage", "/scamupdates backup server list|delete <Snapshot-ID|all>"));
+        }
+    }
+
+    private void runDeleteServer(CommandSender sender, String opIdOrNull) {
+        var handle = plugin.lock().tryAcquire("backup-delete");
+        if (handle.isEmpty()) { msg.send(sender, "busy", ph("operation", String.valueOf(plugin.lock().holder()))); return; }
+        plugin.io().submit(() -> {
+            try (var h = handle.get()) {
+                int count = 0;
+                if (opIdOrNull == null) {
+                    for (ServerBackupManager.Snapshot s : plugin.serverBackups().list()) {
+                        if (plugin.serverBackups().delete(s.opId())) count++;
+                    }
+                } else if (plugin.serverBackups().delete(opIdOrNull)) {
+                    count = 1;
+                }
+                final int deletedCount = count;
+                if (plugin.config().historyEnabled()) {
+                    plugin.history().append(HistoryEntry.of("backup-delete", "OK", sender.getName(),
+                            deletedCount + " Server-Backup(s) geloescht" + (opIdOrNull == null ? " (alle)" : " (" + opIdOrNull + ")")));
+                }
+                plugin.runMain(() -> { msg.send(sender, "backup.deleted", ph("count", deletedCount)); msg.playSound(sender, "success"); });
+            } catch (Exception e) {
+                plugin.log().error("Server-Backup-Loeschung fehlgeschlagen", e);
+                plugin.runMain(() -> msg.send(sender, "backup.delete-failed", ph("error", plugin.log().redact(String.valueOf(e.getMessage())))));
+            }
+        });
     }
 
     private void runDelete(CommandSender sender, String pluginOrNull) {
@@ -716,6 +838,68 @@ public final class ScamCommand implements TabExecutor {
         }
         if (exclude) exclude(player, new String[]{"exclude", pluginName});
         else include(player, new String[]{"include", pluginName});
+    }
+
+    public void requestBackupDelete(Player player, String pluginName) {
+        if (!Perm.BACKUP_DELETE.allows(n -> player.hasPermission(n))) {
+            msg.send(player, "no-permission");
+            return;
+        }
+        backup(player, new String[]{"backup", "delete", pluginName});
+    }
+
+    public void executeServerUpdate(CommandSender sender, ServerUpdatePlanner.ServerPlan plan, Set<String> selectedPlugins) {
+        if (plugin.serverUpdates() == null) {
+            msg.send(sender, "serverupdate.disabled");
+            return;
+        }
+        String buildLabel = plan.targetBuild() == null ? "-" : "#" + plan.targetBuild().id();
+        msg.send(sender, "serverupdate.started", ph("op", plan.targetMc()), ph("backup", buildLabel));
+        plugin.serverUpdates().execute(plan, selectedPlugins, sender.getName(),
+                step -> plugin.runMain(() -> msg.send(sender, "serverupdate.progress", ph("detail", step))))
+                .whenComplete((out, err) -> plugin.runMain(() -> {
+                    if (err != null) { reportFailure(sender, err); return; }
+                    if (!out.ok()) {
+                        msg.send(sender, "serverupdate.blocked", ph("reason", String.join("; ", out.details())));
+                        msg.playSound(sender, "error");
+                        return;
+                    }
+                    for (String line : out.details()) {
+                        msg.send(sender, "serverupdate.progress", ph("detail", line));
+                    }
+                    if (out.swapTriggered()) {
+                        msg.send(sender, "serverupdate.finished-restart");
+                    } else {
+                        msg.send(sender, "serverupdate.finished-no-swap");
+                        if (out.restartNeeded() && plugin.restartAvailable()) {
+                            sendRestartOffer(sender, 1);
+                        }
+                    }
+                    msg.playSound(sender, "success");
+                }));
+    }
+
+    public void executeServerRestore(CommandSender sender, String snapshotId, boolean restorePaper, Set<String> plugins) {
+        if (plugin.serverUpdates() == null) {
+            msg.send(sender, "restore.none-available");
+            return;
+        }
+        plugin.serverUpdates().restoreSnapshot(snapshotId, restorePaper, plugins, sender.getName())
+                .whenComplete((out, err) -> plugin.runMain(() -> {
+                    if (err != null) { reportFailure(sender, err); return; }
+                    if (!out.ok()) {
+                        msg.send(sender, "restore.failed", ph("plugin", snapshotId), ph("error", String.join("; ", out.details())));
+                        msg.playSound(sender, "error");
+                        return;
+                    }
+                    for (String line : out.details()) {
+                        msg.send(sender, "serverupdate.progress", ph("detail", line));
+                    }
+                    if (!out.swapTriggered() && out.restartNeeded() && plugin.restartAvailable()) {
+                        sendRestartOffer(sender, Math.max(1, out.pluginsRestored()));
+                    }
+                    msg.playSound(sender, "success");
+                }));
     }
 
     // ------------------------------------------------------------------ single
@@ -1139,6 +1323,89 @@ public final class ScamCommand implements TabExecutor {
         }
     }
 
+    // ------------------------------------------------------------ serverupdate
+
+    private void serverUpdate(CommandSender sender, String[] args) {
+        if (!plugin.config().serverUpdateEnabled() || plugin.serverUpdates() == null) {
+            msg.send(sender, "serverupdate.disabled");
+            return;
+        }
+        if (args.length == 1 && sender instanceof Player p && plugin.gui() != null && plugin.gui().enabled()) {
+            plugin.gui().openServerUpdate(p);
+            return;
+        }
+        if (args.length == 1) {
+            ensureOnlineAndRun(sender, () -> {
+                msg.send(sender, "serverupdate.loading");
+                plugin.serverUpdates().discoverTargets().whenComplete((disc, err) -> plugin.runMain(() -> {
+                    if (err != null) { reportFailure(sender, err); return; }
+                    sender.sendMessage(msg.mini("<prefix><gold>Verfuegbare Paper-Ziele <gray>(aktuell " + disc.currentMc()
+                            + (disc.currentBuild() > 0 ? " #" + disc.currentBuild() : "") + "):"));
+                    for (ServerUpdatePlanner.TargetVersionOption opt : disc.options()) {
+                        String tag = !opt.supported() ? "<red>nicht unterstuetzt"
+                                : (opt.downgrade() ? "<gold>Downgrade" : "<green>" + opt.relation().name());
+                        sender.sendMessage(msg.mini("<gray>- <white>" + opt.mcVersion() + " <dark_gray>(" + tag + "<dark_gray>)"));
+                    }
+                }));
+            });
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        if ((!action.equals("plan") && !action.equals("start")) || args.length < 3) {
+            msg.send(sender, "serverupdate.usage");
+            return;
+        }
+        String targetMc = args[2];
+        Integer customBuild = null;
+        if (args.length >= 4) {
+            try { customBuild = Integer.parseInt(args[3]); }
+            catch (NumberFormatException e) { msg.send(sender, "serverupdate.usage"); return; }
+        }
+        final Integer buildArg = customBuild;
+        ensureOnlineAndRun(sender, () -> {
+            msg.send(sender, "serverupdate.loading");
+            plugin.serverUpdates().plan(targetMc, buildArg).whenComplete((plan, err) -> plugin.runMain(() -> {
+                if (err != null) { reportFailure(sender, err); return; }
+                String buildLabel = plan.targetBuild() == null ? "-" : "#" + plan.targetBuild().id();
+                msg.send(sender, "serverupdate.plan-header", ph("target", plan.targetMc()), ph("build", buildLabel));
+                sender.sendMessage(msg.mini("<gray>Uebergang: <white>" + plan.fromMc() + " -> " + plan.targetMc()
+                        + " <dark_gray>(" + plan.relation() + ", Swap: " + (plan.swapNeeded() ? "ja" : "nein") + ")"));
+                sender.sendMessage(msg.mini("<gray>Plugins: <green>" + plan.count(ServerUpdatePlanner.PluginCompat.COMPATIBLE_UPDATE)
+                        + " Update(s)<gray>, <yellow>" + plan.count(ServerUpdatePlanner.PluginCompat.UNKNOWN_COMPATIBILITY)
+                        + " unbekannt<gray>, <red>" + plan.count(ServerUpdatePlanner.PluginCompat.KNOWN_INCOMPATIBLE) + " inkompatibel"));
+                for (String w : plan.warnings()) {
+                    sender.sendMessage(msg.mini("<yellow>! Warnung: <white>" + w));
+                }
+                if (plan.hasBlockers()) {
+                    msg.send(sender, "serverupdate.blocked", ph("reason", String.join("; ", plan.blockers())));
+                    return;
+                }
+                if (action.equals("start")) {
+                    String risks = plan.warnings().isEmpty() ? "keine bekannten Risiken" : plan.warnings().size() + " Risiko-Hinweis(e)";
+                    long selectedCount = plan.plugins().stream().filter(ServerUpdatePlanner.PluginPlan::selectedByDefault).count();
+                    confirmOrRun(sender, "server-update", Perm.UPDATE_SERVER, "server-update",
+                            new TagResolver[]{ph("target", plan.targetMc()), ph("build", buildLabel),
+                                    ph("plugins", selectedCount), ph("risks", risks)},
+                            () -> executeServerUpdate(sender, plan, null));
+                }
+            }));
+        });
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    private void settings(CommandSender sender) {
+        if (!(sender instanceof Player p)) {
+            msg.send(sender, "gui.console");
+            return;
+        }
+        if (plugin.gui() == null || !plugin.gui().enabled()) {
+            msg.send(sender, "gui.disabled");
+            return;
+        }
+        plugin.gui().openSettings(p);
+    }
+
     // ---------------------------------------------------------------- Tab-Tipp
 
     @Override
@@ -1152,14 +1419,15 @@ public final class ScamCommand implements TabExecutor {
             }
         } else if (args.length == 2) {
             switch (args[0].toLowerCase(Locale.ROOT)) {
-                case "restore" -> { out.add("all"); out.addAll(pluginNames()); }
+                case "restore" -> { out.add("all"); out.add("server"); out.addAll(pluginNames()); }
                 case "exclude", "include", "match", "pick" -> out.addAll(pluginNames());
-                case "backup" -> out.addAll(List.of("list", "delete"));
+                case "backup" -> out.addAll(List.of("list", "delete", "server"));
                 case "config" -> out.add("reload");
                 case "list" -> out.addAll(List.of("updates", "all"));
                 case "single" -> out.addAll(List.of("check", "update"));
                 case "queue" -> out.addAll(List.of("list", "add", "remove", "later", "dismiss", "update", "check", "download"));
                 case "schedule" -> out.addAll(List.of("list", "add", "toggle", "remove", "onetime", "cancel"));
+                case "serverupdate" -> out.addAll(List.of("plan", "start"));
                 default -> { }
             }
         } else if (args.length == 3) {
@@ -1168,6 +1436,13 @@ public final class ScamCommand implements TabExecutor {
             if (sub.equals("backup") && arg1.equals("delete")) {
                 out.add("all");
                 out.addAll(plugin.state().isOperational() ? plugin.backups().list().stream().map(BackupManager.Entry::plugin).toList() : List.of());
+            } else if (sub.equals("backup") && arg1.equals("server")) {
+                out.addAll(List.of("list", "delete"));
+            } else if (sub.equals("restore") && arg1.equals("server") && plugin.serverBackups() != null) {
+                out.addAll(plugin.serverBackups().list().stream().map(ServerBackupManager.Snapshot::opId).toList());
+            } else if (sub.equals("serverupdate") && (arg1.equals("plan") || arg1.equals("start"))) {
+                out.add(plugin.compat().minecraft());
+                out.addAll(List.of("1.20.4", "1.21.4", "1.21.11", "26.1.2", "26.2", "26.3"));
             } else if (sub.equals("single") || (sub.equals("queue") && Set.of("add", "remove", "later", "dismiss", "update").contains(arg1))) {
                 out.addAll(pluginNames());
             } else if (sub.equals("schedule")) {
@@ -1177,6 +1452,16 @@ public final class ScamCommand implements TabExecutor {
                 } else if (arg1.equals("onetime")) {
                     out.addAll(List.of("sofort", "10s", "1m", "5m", "10m", "30m", "1h"));
                 }
+            }
+        } else if (args.length == 4) {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            String arg1 = args[1].toLowerCase(Locale.ROOT);
+            String arg2 = args[2].toLowerCase(Locale.ROOT);
+            if (sub.equals("backup") && arg1.equals("server") && arg2.equals("delete") && plugin.serverBackups() != null) {
+                out.add("all");
+                out.addAll(plugin.serverBackups().list().stream().map(ServerBackupManager.Snapshot::opId).toList());
+            } else if (sub.equals("restore") && arg1.equals("server")) {
+                out.addAll(List.of("all", "plugins"));
             }
         }
         return out.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix)).collect(Collectors.toList());

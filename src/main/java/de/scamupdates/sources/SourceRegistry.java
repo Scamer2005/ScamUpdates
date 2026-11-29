@@ -21,7 +21,7 @@ public final class SourceRegistry {
         register(new DirectSource());
     }
 
-    private void register(UpdateSource s) { sources.put(s.id(), s); }
+    public void register(UpdateSource s) { sources.put(s.id(), s); }
 
     public Optional<UpdateSource> get(String id) { return Optional.ofNullable(sources.get(id)); }
 

@@ -35,8 +35,10 @@ Alle mit `Authorization: Bearer <Token>`:
 
 * Startprüfung: `GET <base-url>/api/v2/servers/<server-id>`
 * Neustart: `POST <base-url>/api/v2/servers/<server-id>/action/restart_server`
+* Kontrollierter Stopp (für Paper-JAR-Swap): `POST <base-url>/api/v2/servers/<server-id>/action/stop_server`
+* Start nach Paper-JAR-Swap: `POST <base-url>/api/v2/servers/<server-id>/action/start_server`
 
-Diese Endpunkte wurden über Open-Source-Crafty-Clients und den Crafty-Issue-Tracker gegengeprüft, nicht über die offizielle Swagger-Seite.
+Bei einem Paper-Versionswechsel über `/scamupdates serverupdate` übergibt ScamUpdates den Crafty-Token ausschließlich über `stdin` an die temporäre `swap-helper.jar` (nie in Kommandozeilenargumenten, Logdateien oder unverschlüsselten Hilfsdateien). Diese Endpunkte wurden gegen die Crafty-4-API-Konventionen und lokale HTTP-Mocks geprüft; ein Live-Test mit einer laufenden Crafty-Instanz steht noch aus.
 
 ## Ohne Crafty: lokaler Neustart (`crafty.enabled: false`)
 
@@ -49,4 +51,4 @@ Beispiel `start.sh` (Linux, ausführbar machen mit `chmod +x start.sh`):
 java -Xms2G -Xmx2G -jar paper.jar --nogui
 ```
 
-Hinweis: Ein `/restart` lädt die Paper-JAR beim neuen Start neu, ersetzt sie aber nicht. Für Paper-Versionswechsel ist ein separater Austausch-Mechanismus nötig (kommt mit dem Serverupdate-Abschnitt).
+Hinweis: Ein `/restart` lädt die Paper-JAR beim neuen Start nur neu, ersetzt sie aber nicht. Für Paper-Versionswechsel nutzt ScamUpdates den externen Swap-Helfer (`docs/SERVER-UPDATE.md`).

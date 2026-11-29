@@ -11,10 +11,14 @@ import de.scamupdates.update.PostRestartVerifier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -88,6 +92,49 @@ public final class StartupCoordinator {
                     plugin.history().append(HistoryEntry.of("post-restart",
                             r.status() == PostRestartVerifier.Status.APPLIED ? "OK" : "WARN", "system",
                             r.plugin() + " -> " + r.expectedVersion() + ": " + r.status() + " (" + r.detail() + ")"));
+                }
+            }
+        }
+        Set<String> enabled = new HashSet<>();
+        Set<String> disabled = new HashSet<>();
+        for (Plugin p : Bukkit.getPluginManager().getPlugins()) {
+            if (p.isEnabled()) enabled.add(p.getName());
+            else disabled.add(p.getName());
+        }
+        Path serverRoot = plugin.pluginsDir().getParent() != null ? plugin.pluginsDir().getParent() : plugin.pluginsDir();
+        PostRestartVerifier.ServerVerifyReport srv = PostRestartVerifier.verifyServerUpdate(
+                plugin.serverUpdateStore(),
+                plugin.serverBackups(),
+                plugin.pluginsDir(),
+                serverRoot,
+                plugin.config().serverUpdatePaperJar(),
+                ScamUpdates.bukkitCodeSource(),
+                plugin.compat().minecraft(),
+                plugin.compat().paperBuild(),
+                enabled,
+                disabled,
+                reports,
+                plugin.log());
+        if (srv.status() != PostRestartVerifier.ServerVerifyStatus.NONE) {
+            plugin.setPostRestartSummary(srv.summary());
+            if (plugin.config().historyEnabled()) {
+                String res = switch (srv.status()) {
+                    case OK -> "OK";
+                    case WARN -> "WARN";
+                    default -> "FAILED";
+                };
+                String detail = srv.issues().isEmpty() ? srv.summary() : srv.summary() + " | " + String.join("; ", srv.issues());
+                plugin.history().append(HistoryEntry.of("server-post-restart", res, "system", detail));
+            }
+            if (srv.status() != PostRestartVerifier.ServerVerifyStatus.OK) {
+                Component warn = plugin.messages().render("serverupdate.verify-failed",
+                        de.scamupdates.messaging.Messages.ph("summary", srv.summary()),
+                        de.scamupdates.messaging.Messages.ph("backup", srv.backupId().isBlank() ? "-" : srv.backupId()));
+                Bukkit.getConsoleSender().sendMessage(warn);
+                for (Player p : new ArrayList<>(Bukkit.getOnlinePlayers())) {
+                    if (Perm.NOTIFY.allows(n -> p.hasPermission(n))) {
+                        p.sendMessage(warn);
+                    }
                 }
             }
         }

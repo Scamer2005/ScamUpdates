@@ -1,5 +1,6 @@
 package de.scamupdates.config;
 
+import de.scamupdates.utils.AtomicFiles;
 import de.scamupdates.logging.ScamLog;
 import de.scamupdates.model.Channel;
 import org.bukkit.configuration.ConfigurationSection;
@@ -10,7 +11,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,8 +25,12 @@ public final class ConfigManager {
 
     public record LoadResult(boolean ok, List<String> problems) {}
 
+    public record UpdateResult(boolean ok, boolean restartRequired, List<String> problems) {}
+
     private static final Set<String> SOURCE_IDS = Set.of("modrinth", "hangar", "spigot", "github", "jenkins", "direct");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
+    private static final Set<String> SECRET_PATHS = Set.of("crafty.connection.api-token", "sources.github.token");
+    private static final Set<String> RESTART_HINT_PATHS = Set.of("local-restart.command", "http.user-agent", "crafty.connection.ca-certificate-file");
 
     private final JavaPlugin plugin;
     private final ScamLog log;
@@ -193,7 +197,32 @@ public final class ConfigManager {
                 if (src.equals("direct") && m.getString("download-url", "").isBlank()) p.add("plugins." + name + ".download-url: fehlt");
             }
         }
+        if (c.contains("backup.max-server-snapshots")) range(p, c, "backup.max-server-snapshots", 1, 50);
+        if (c.contains("server-update.swap-wait-seconds")) range(p, c, "server-update.swap-wait-seconds", 10, 600);
+        validateRelativeSpec(p, c, "server-update.paper-jar");
+        validateRelativeSpec(p, c, "server-update.start-script");
+        String craftyUrl = c.getString("crafty.connection.base-url", "").trim();
+        if (!craftyUrl.isEmpty()) {
+            try {
+                URI u = URI.create(craftyUrl);
+                String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+                if ((!sc.equals("https") && !sc.equals("http")) || u.getHost() == null) {
+                    p.add("crafty.connection.base-url: ungueltige URL (" + craftyUrl + ")");
+                }
+            } catch (IllegalArgumentException e) {
+                p.add("crafty.connection.base-url: ungueltige URL");
+            }
+        }
         return p;
+    }
+
+    private static void validateRelativeSpec(List<String> p, YamlConfiguration c, String path) {
+        String raw = c.getString(path, "");
+        if (raw == null || raw.isBlank()) return;
+        if (raw.contains("..") || raw.indexOf('\0') >= 0
+                || raw.contains(";") || raw.contains("&") || raw.contains("|") || raw.contains("`") || raw.contains("$")) {
+            p.add(path + ": enthaelt unsichere Zeichen oder Pfadspruenge");
+        }
     }
 
     private static void range(List<String> p, YamlConfiguration c, String path, int min, int max) {
@@ -229,6 +258,13 @@ public final class ConfigManager {
     public boolean craftyEnabled() { return cfg.getBoolean("crafty.enabled", false); }
     public String localRestartCommand() { return cfg.getString("local-restart.command", "restart"); }
     public List<String> testedVersions() { return cfg.getStringList("compat.tested-versions"); }
+    public boolean warnOnUntested() { return cfg.getBoolean("compat.warn-on-untested", true); }
+    public int maxServerSnapshots() { return Math.max(1, cfg.getInt("backup.max-server-snapshots", 5)); }
+    public boolean serverUpdateEnabled() { return cfg.getBoolean("server-update.enabled", true); }
+    public String serverUpdatePaperJar() { return cfg.getString("server-update.paper-jar", "").trim(); }
+    public String serverUpdateStartScript() { return cfg.getString("server-update.start-script", "").trim(); }
+    public boolean serverUpdateAllowDowngrade() { return cfg.getBoolean("server-update.allow-downgrade", false); }
+    public int serverUpdateSwapWaitSeconds() { return Math.max(10, cfg.getInt("server-update.swap-wait-seconds", 120)); }
     public boolean historyEnabled() { return cfg.getBoolean("history.enabled", true); }
     public int historyRetentionDays() { return cfg.getInt("history.retention-days", 90); }
     public int historyMaxEntries() { return cfg.getInt("history.max-entries", 5000); }
@@ -351,5 +387,43 @@ public final class ConfigManager {
     public String string(String path, String fallback) {
         String v = cfg.getString(path);
         return v != null ? v : defaults.getString(path, fallback);
+    }
+
+    public Object raw(String path) {
+        return cfg.get(path);
+    }
+
+    /** Validiert eine Konfigurationsaenderung serverseitig, speichert sie atomar und schuetzt sensible Tokens. */
+    public synchronized UpdateResult updateSetting(String path, Object value) {
+        if (path == null || path.isBlank()) {
+            return new UpdateResult(false, false, List.of("Konfigurationspfad darf nicht leer sein"));
+        }
+        String cleanPath = path.trim();
+        if (SECRET_PATHS.contains(cleanPath) || cleanPath.startsWith("plugins.") || cleanPath.startsWith("messages.")) {
+            return new UpdateResult(false, false, List.of("Dieser Schluessel darf nur direkt in config.yml geaendert werden"));
+        }
+        YamlConfiguration copy = new YamlConfiguration();
+        try {
+            copy.loadFromString(cfg.saveToString());
+        } catch (InvalidConfigurationException e) {
+            return new UpdateResult(false, false, List.of("Aktuelle Konfiguration konnte nicht kopiert werden"));
+        }
+        copy.set(cleanPath, value);
+        List<String> problems = validate(copy);
+        if (!problems.isEmpty()) {
+            return new UpdateResult(false, false, problems);
+        }
+        if (plugin != null) {
+            File file = new File(plugin.getDataFolder(), "config.yml");
+            try {
+                AtomicFiles.writeString(file.toPath(), copy.saveToString());
+            } catch (IOException e) {
+                return new UpdateResult(false, false, List.of("config.yml konnte nicht gespeichert werden: " + e.getMessage()));
+            }
+        }
+        this.cfg = copy;
+        log.setDebug(copy.getBoolean("general.debug", false));
+        boolean restartReq = RESTART_HINT_PATHS.contains(cleanPath);
+        return new UpdateResult(true, restartReq, List.of());
     }
 }

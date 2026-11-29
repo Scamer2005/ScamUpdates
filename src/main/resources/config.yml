@@ -1,10 +1,11 @@
 # ScamUpdates - Konfiguration (Nachrichten: MiniMessage). Details: README.md und docs/.
 # Fehlende Schluessel werden bei Updates ergaenzt; vorher entsteht config.yml.bak-v<alte Version>.
-config-version: 2
+config-version: 3
 
 # Vom Betreiber getestete Minecraft-Versionen, z. B. ["1.20.4", "1.21.11", "26.1.2", "26.2", "26.3"]. Nur diese gelten als "getestet".
 compat:
   tested-versions: []
+  warn-on-untested: true
 
 # Update-Protokoll (history.jsonl). Tokens werden nie gespeichert.
 history:
@@ -83,6 +84,19 @@ confirmations:
     restart: true # nur fuer /scamupdates restart; Neustart-Planung braucht keinen Code
     exclude: true
     include: true
+    server-update: true
+    settings-critical: true
+
+backup:
+  max-server-snapshots: 5
+
+# Vollstaendiges Serverupdate (Paper-JAR-Tausch + Plugins gemeinsam ueber externen Java-17-Helfer).
+server-update:
+  enabled: true
+  paper-jar: "" # Optional: relativer Pfad zur laufenden Paper-JAR im Serververzeichnis (leer = automatisch erkennen)
+  start-script: "" # Optional: Startskript inkl. Argumente bei lokalem Modus (z. B. "./start.sh")
+  allow-downgrade: false
+  swap-wait-seconds: 120
 
 downloads:
   max-size-mb: 128
@@ -210,6 +224,8 @@ messages:
     - "<yellow>/scamupdates single check|update <Plugin> <gray>- Einzelplugin verwalten"
     - "<yellow>/scamupdates queue [add|remove|later|dismiss|check|download] [Plugin] <gray>- Update-Warteschlange"
     - "<yellow>/scamupdates schedule [list|add|toggle|remove|onetime|cancel] <gray>- Geplante & einmalige Neustarts"
+    - "<yellow>/scamupdates serverupdate [plan|start <MC>] <gray>- Vollstaendiges Serverupdate (Paper + Plugins)"
+    - "<yellow>/scamupdates settings <gray>- Einstellungs-GUI oeffnen"
     - "<yellow>/scamupdates confirm [Token] | cancel <gray>- Bestaetigungen"
 
   error:
@@ -305,6 +321,10 @@ messages:
       restart: "Den Server jetzt ueber Crafty Controller neu starten?"
       exclude: "<plugin> von automatischen Updates ausschliessen?"
       include: "<plugin> wieder in die Update-Suche aufnehmen?"
+      server-update: "Serverupdate auf <target> (Paper <build>, <plugins> Plugin(s)) mit Risiken (<risks>) jetzt starten?"
+      server-restore: "Server-Backup <snapshot> (<target>, Paper: <paper>, <plugins> Plugins) wirklich wiederherstellen?"
+      server-backup-delete: "Vollstaendiges Server-Backup <snapshot> wirklich unwiderruflich loeschen?"
+      settings-critical: "Kritische Einstellung '<setting>' auf '<value>' aendern?"
     expired: "<prefix><red>Diese Bestaetigung ist abgelaufen."
     invalid: "<prefix><red>Ungueltige oder bereits verwendete Bestaetigung."
     not-owner: "<prefix><red>Diese Bestaetigung gehoert einem anderen Spieler."
@@ -434,3 +454,21 @@ messages:
     onetime-cancelled: "<prefix><gray>Laufender Neustart-Countdown wurde abgebrochen."
     onetime-none: "<prefix><gray>Aktuell ist kein Neustart-Countdown aktiv."
     onetime-active: "<prefix><gold>Aktiver Neustart-Countdown: <white><remaining></white> (um <white><at></white>, <reason>)."
+
+  serverupdate:
+    disabled: "<prefix><red>Vollstaendige Serverupdates sind in der Config deaktiviert (server-update.enabled)."
+    loading: "<prefix><gray>Ermittle verfuegbare Paper-Versionen und Kompatibilitaeten ..."
+    plan-header: "<prefix><gold>Serverupdate-Plan -> <white><target> <dark_gray>(<build>)"
+    blocked: "<prefix><red>Serverupdate nicht moeglich: <reason>"
+    started: "<prefix><green>Serverupdate gestartet (Vorgang <op>, Backup <backup>)."
+    progress: "<prefix><gray><detail>"
+    finished-restart: "<prefix><green>Serverupdate abgeschlossen: Paper-Swap-Helfer aktiv, Server faehrt herunter."
+    finished-no-swap: "<prefix><green>Serverupdate (ohne Paper-Tausch) vorgemerkt. Neustart erforderlich."
+    verify-failed: "<prefix><red><bold>ACHTUNG Serverupdate-Pruefung: <yellow><summary> <gray>(Wiederherstellung im Backup-Menue oder per /scamupdates restore server <backup>)"
+    usage: "<prefix><gray>Verwendung: <white>/scamupdates serverupdate [plan <MC-Version> | start <MC-Version>]"
+
+  settings:
+    saved: "<prefix><green>Einstellung <white><setting></white> auf <white><value></white> gespeichert."
+    saved-restart: "<prefix><green>Einstellung <white><setting></white> gespeichert. <gold>Hinweis: Ein Neustart wird empfohlen."
+    rejected: "<prefix><red>Ungueltiger Wert: <reason>"
+    protected: "<prefix><red>Sensible Zugangsdaten koennen nicht in der GUI bearbeitet werden."

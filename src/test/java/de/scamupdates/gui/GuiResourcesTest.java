@@ -25,6 +25,7 @@ class GuiResourcesTest {
         YamlConfiguration g = load("/gui.yml");
         List<String> items = List.of("status-minecraft", "status-paper", "status-plugins", "status-updates", "status-crafty", "status-state",
                 "status-restart", "menu-check", "menu-single", "menu-queue", "menu-schedule", "menu-onetime", "menu-history",
+                "menu-server-update", "menu-backups", "menu-settings",
                 "nav-back", "nav-close", "nav-prev", "nav-next", "nav-info", "nav-cancel", "yes", "no", "yesno-question",
                 "check-quick", "check-detailed", "check-progress", "check-progress-paper", "sum-updates", "sum-current",
                 "sum-open", "sum-problems", "sum-excluded", "sum-paper", "sum-show-all", "sum-rerun", "results-update", "results-current",
@@ -44,20 +45,32 @@ class GuiResourcesTest {
                 "sched-day-on", "sched-day-off",
                 "onetime-status", "onetime-cancel", "onetime-preset-immediate", "onetime-preset",
                 "onetime-custom-hours", "onetime-custom-minutes", "onetime-custom-seconds", "onetime-custom-reason",
-                "onetime-custom-start", "onetime-readiness");
+                "onetime-custom-start", "onetime-readiness",
+                "server-update-target", "server-update-target-downgrade", "server-update-target-unsupported",
+                "server-update-empty", "server-update-refresh", "server-update-readiness",
+                "server-update-paper-summary", "server-update-risks", "server-update-plugin-compat",
+                "server-update-plugin-unknown", "server-update-plugin-incompat", "server-update-plugin-skip",
+                "server-update-start", "server-update-blocked",
+                "backup-server-entry", "backup-server-broken", "backup-plugin-entry", "backup-plugin-broken",
+                "backup-filter", "backup-sort", "backup-empty", "backup-detail-info",
+                "backup-restore-all", "backup-restore-plugins", "backup-restore-paper", "backup-delete",
+                "settings-cat", "settings-toggle-on", "settings-toggle-off", "settings-value",
+                "settings-enum", "settings-readonly");
         for (String id : items) {
             assertTrue(g.isConfigurationSection("items." + id), "items." + id + " fehlt (YAML-Booleans yes/no muessen quotiert sein)");
             assertTrue(g.getString("items." + id + ".material", "").matches("[A-Z0-9_]+"), id + ": Material");
             assertFalse(g.getString("items." + id + ".name", "").isBlank(), id + ": Name");
         }
         for (String t : List.of("main", "check", "results", "history", "yesno",
-                "library", "detail", "match", "queue", "queue-entry", "schedules", "schedule-edit", "onetime")) {
+                "library", "detail", "match", "queue", "queue-entry", "schedules", "schedule-edit", "onetime",
+                "server-update", "server-update-plan", "backups", "backup-detail", "settings")) {
             assertNotNull(g.getString("titles." + t), t);
         }
         for (String t : List.of("text.code.input-name", "text.code.cancelled", "text.chat.prompt", "text.chat.cancelled",
                 "text.check.cooldown", "text.check.started", "text.check.cancel-requested", "text.check.cancel-question",
                 "text.library.search-prompt", "text.schedule.time-prompt", "text.schedule.label-prompt",
-                "text.onetime.hours-prompt", "text.onetime.minutes-prompt", "text.onetime.seconds-prompt", "text.onetime.reason-prompt")) {
+                "text.onetime.hours-prompt", "text.onetime.minutes-prompt", "text.onetime.seconds-prompt", "text.onetime.reason-prompt",
+                "text.settings.value-prompt", "text.server-update.build-prompt")) {
             assertNotNull(g.getString(t), t);
         }
         for (String l : List.of("filter-all", "filter-updates", "filter-problems", "mode-quick", "mode-detailed", "sort-newest",
@@ -65,6 +78,8 @@ class GuiResourcesTest {
                 "compat-tested", "compat-untested", "compat-too-old", "compat-unsupported-newer", "compat-unknown",
                 "lib-filter-all", "lib-filter-updates", "lib-filter-current", "lib-filter-problems", "lib-filter-excluded",
                 "lib-filter-backup", "lib-sort-name", "lib-sort-status", "lib-sort-updates", "lib-sort-backup",
+                "backup-filter-all", "backup-filter-server", "backup-filter-plugin",
+                "backup-sort-newest", "backup-sort-name", "backup-sort-size",
                 "freq-hourly", "freq-daily", "freq-weekly", "freq-multi_day", "yes-label", "no-label")) {
             assertNotNull(g.getString("design-labels." + l), l);
         }
@@ -86,7 +101,13 @@ class GuiResourcesTest {
                 "single.no-update", "single.excluded", "single.pending-match",
                 "schedule.disabled", "schedule.header", "schedule.empty", "schedule.rule", "schedule.added",
                 "schedule.removed", "schedule.toggled", "schedule.not-found", "schedule.conflict", "schedule.invalid-time",
-                "schedule.onetime-scheduled", "schedule.onetime-cancelled", "schedule.onetime-none", "schedule.onetime-active")) {
+                "schedule.onetime-scheduled", "schedule.onetime-cancelled", "schedule.onetime-none", "schedule.onetime-active",
+                "confirm.question.server-update", "confirm.question.server-restore",
+                "confirm.question.server-backup-delete", "confirm.question.settings-critical",
+                "serverupdate.disabled", "serverupdate.loading", "serverupdate.plan-header", "serverupdate.blocked",
+                "serverupdate.started", "serverupdate.progress", "serverupdate.finished-restart",
+                "serverupdate.finished-no-swap", "serverupdate.verify-failed", "serverupdate.usage",
+                "settings.saved", "settings.saved-restart", "settings.rejected", "settings.protected")) {
             assertNotNull(c.get("messages." + k), "messages." + k);
         }
         for (String b : List.of("queue-update-now", "queue-later", "queue-dismiss", "queue-choose")) {

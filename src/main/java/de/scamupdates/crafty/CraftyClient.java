@@ -62,6 +62,14 @@ public final class CraftyClient {
         return exchange(serverUri("/action/restart_server"), true);
     }
 
+    public Result stopServer() {
+        return exchange(serverUri("/action/stop_server"), true);
+    }
+
+    public Result startServer() {
+        return exchange(serverUri("/action/start_server"), true);
+    }
+
     private Result exchange(URI uri, boolean post) {
         HttpRequest.Builder b = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofMillis(cfg.timeoutMs()))

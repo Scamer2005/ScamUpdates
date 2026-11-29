@@ -75,7 +75,7 @@ class ConfigMigratorTest {
             assertNotNull(in);
             YamlConfiguration y = new YamlConfiguration();
             y.loadFromString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
-            assertEquals(2, y.getInt("config-version"));
+            assertEquals(3, y.getInt("config-version"));
             assertEquals("anvil", y.getString("confirmations.method"));
             assertTrue(y.getBoolean("crafty.enabled"));
             assertNotNull(y.get("local-restart.command"));
@@ -122,5 +122,30 @@ class ConfigMigratorTest {
         assertEquals(java.util.List.of("1.20.4", "26.1.2", "26.2", "26.3"), cm.testedVersions());
         assertEquals(de.scamupdates.compat.CompatInfo.Status.TESTED,
                 de.scamupdates.compat.CompatInfo.evaluate("26.3", "26.3.build.264-stable", cm.testedVersions()).status());
+    }
+
+    @Test
+    void v2ToV3MigrationPreservesExistingValuesAndAddsServerUpdateDefaults() throws Exception {
+        String defaults = new String(getClass().getResourceAsStream("/config.yml").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        String v2Yaml = """
+                config-version: 2
+                crafty:
+                  enabled: false
+                behavior:
+                  check-interval-minutes: 42
+                plugins:
+                  Vault:
+                    source: modrinth
+                    project-id: vault-id
+                """;
+        de.scamupdates.logging.ScamLog log = new de.scamupdates.logging.ScamLog(java.util.logging.Logger.getLogger("V2MigTest"), null);
+        ConfigManager cm = new ConfigManager(null, log);
+        assertTrue(cm.loadFromString(v2Yaml, defaults).ok());
+        assertEquals(42, cm.checkIntervalMinutes());
+        assertEquals(1, cm.manualMappingCount());
+        assertTrue(cm.serverUpdateEnabled());
+        assertFalse(cm.serverUpdateAllowDowngrade());
+        assertEquals(5, cm.maxServerSnapshots());
+        assertTrue(cm.warnOnUntested());
     }
 }

@@ -8,6 +8,7 @@ import de.scamupdates.restart.RestartCoordinator;
 import de.scamupdates.security.Perm;
 import de.scamupdates.state.PluginState;
 import de.scamupdates.state.StateManager;
+import de.scamupdates.update.PostRestartVerifier;
 import de.scamupdates.update.UpdateService;
 import de.scamupdates.utils.AtomicFiles;
 import net.kyori.adventure.text.Component;
@@ -88,6 +89,12 @@ public final class Notifier {
         if (plugin.restartMechanismFailed()) {
             p.sendMessage(messages.render("restart.mechanism-missing", Messages.ph("reason", plugin.restartDetail())));
         }
+        PostRestartVerifier.unresolvedFailure(plugin.serverUpdateStore()).ifPresent(tx -> {
+            p.sendMessage(messages.render("serverupdate.verify-failed",
+                    Messages.ph("summary", tx.detail()),
+                    Messages.ph("backup", tx.backupSnapshotId().isBlank() ? "-" : tx.backupSnapshotId())));
+            messages.playSound(p, "error");
+        });
         if (!state.isOnline() || !config.notificationsEnabled()) return;
         notifyIfNeeded(p);
         if (config.queueNotifyOnJoin()) notifyQueueOnJoin(p);

@@ -16,10 +16,11 @@ public final class CommandPolicy {
     public static final Set<String> ONLINE_REQUIRED = Set.of("check", "download");
     public static final Set<String> ONLINE_SINGLE_SUBACTIONS = Set.of("check", "update");
     public static final Set<String> ONLINE_QUEUE_SUBACTIONS = Set.of("check", "download", "update");
+    public static final Set<String> ONLINE_SERVERUPDATE_SUBACTIONS = Set.of("plan", "start");
 
     public static final Set<String> SUBCOMMANDS = Set.of("help", "check", "download", "status", "list", "restore", "backup",
             "restart", "config", "sources", "exclude", "include", "match", "pick", "history", "confirm", "cancel", "later",
-            "queue", "single", "schedule");
+            "queue", "single", "schedule", "serverupdate", "settings");
 
     public static boolean requiresOnline(String subcommand) {
         return subcommand != null && ONLINE_REQUIRED.contains(subcommand.toLowerCase(Locale.ROOT));
@@ -34,6 +35,7 @@ public final class CommandPolicy {
         return switch (sub) {
             case "single" -> ONLINE_SINGLE_SUBACTIONS.contains(action);
             case "queue" -> ONLINE_QUEUE_SUBACTIONS.contains(action);
+            case "serverupdate" -> ONLINE_SERVERUPDATE_SUBACTIONS.contains(action);
             default -> false;
         };
     }
@@ -45,14 +47,19 @@ public final class CommandPolicy {
             case "help", "check", "status", "list", "match" -> Perm.CHECK;
             case "download" -> Perm.DOWNLOAD;
             case "restore" -> Perm.RESTORE;
-            case "backup" -> args.length >= 2 && args[1].equalsIgnoreCase("delete") ? Perm.BACKUP_DELETE : Perm.BACKUP;
+            case "backup" -> {
+                boolean isDel = args.length >= 2 && (args[1].equalsIgnoreCase("delete")
+                        || (args[1].equalsIgnoreCase("server") && args.length >= 3 && args[2].equalsIgnoreCase("delete")));
+                yield isDel ? Perm.BACKUP_DELETE : Perm.BACKUP;
+            }
             case "restart" -> Perm.RESTART;
-            case "config" -> Perm.CONFIG;
+            case "config", "settings" -> Perm.CONFIG;
             case "sources", "exclude", "include", "pick" -> Perm.SOURCES;
             case "history" -> Perm.HISTORY;
             case "queue" -> Perm.QUEUE;
             case "single" -> Perm.UPDATE_SINGLE;
             case "schedule" -> Perm.SCHEDULE;
+            case "serverupdate" -> Perm.UPDATE_SERVER;
             default -> null;
         };
     }

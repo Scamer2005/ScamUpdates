@@ -57,6 +57,52 @@ public final class GuiConfig {
     public int chatTimeoutSeconds() { return Math.max(5, num("general.chat-input-timeout-seconds", 60)); }
     public String inputMethod() { return str("general.input-method", "anvil").equalsIgnoreCase("chat") ? "chat" : "anvil"; }
 
+    public synchronized de.scamupdates.config.ConfigManager.UpdateResult updateGeneralSetting(String key, Object value) {
+        List<String> problems = new ArrayList<>();
+        switch (key) {
+            case "enabled", "animations" -> {
+                if (!(value instanceof Boolean)) problems.add("gui.yml: Wert muss true oder false sein");
+            }
+            case "refresh-ticks" -> {
+                if (!(value instanceof Number n) || n.intValue() < 2 || n.intValue() > 200)
+                    problems.add("general.refresh-ticks muss zwischen 2 und 200 liegen");
+            }
+            case "click-cooldown-ms" -> {
+                if (!(value instanceof Number n) || n.intValue() < 0 || n.intValue() > 2000)
+                    problems.add("general.click-cooldown-ms muss zwischen 0 und 2000 liegen");
+            }
+            case "chat-input-timeout-seconds" -> {
+                if (!(value instanceof Number n) || n.intValue() < 5 || n.intValue() > 600)
+                    problems.add("general.chat-input-timeout-seconds muss zwischen 5 und 600 liegen");
+            }
+            case "input-method" -> {
+                String s = value == null ? "" : value.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                if (!s.equals("anvil") && !s.equals("chat")) problems.add("general.input-method muss anvil oder chat sein");
+            }
+            default -> problems.add("Unbekannte GUI-Einstellung: " + key);
+        }
+        if (!problems.isEmpty()) {
+            return new de.scamupdates.config.ConfigManager.UpdateResult(false, false, problems);
+        }
+        YamlConfiguration copy = new YamlConfiguration();
+        try {
+            copy.loadFromString(cfg.saveToString());
+        } catch (org.bukkit.configuration.InvalidConfigurationException e) {
+            return new de.scamupdates.config.ConfigManager.UpdateResult(false, false, List.of("gui.yml nicht kopierbar"));
+        }
+        copy.set("general." + key, value);
+        if (plugin != null) {
+            java.nio.file.Path file = plugin.getDataFolder().toPath().resolve("gui.yml");
+            try {
+                de.scamupdates.utils.AtomicFiles.writeString(file, copy.saveToString());
+            } catch (java.io.IOException e) {
+                return new de.scamupdates.config.ConfigManager.UpdateResult(false, false, List.of("gui.yml konnte nicht gespeichert werden: " + e.getMessage()));
+            }
+        }
+        this.cfg = copy;
+        return new de.scamupdates.config.ConfigManager.UpdateResult(true, false, List.of());
+    }
+
     private TagResolver all(TagResolver... extra) {
         return TagResolver.resolver(Placeholder.parsed("prefix", plugin.config().string("messages.prefix", "")), TagResolver.resolver(extra));
     }

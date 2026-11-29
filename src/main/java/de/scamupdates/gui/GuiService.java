@@ -79,6 +79,12 @@ public final class GuiService {
 
     public void openOneTime(Player p) { new OneTimeRestartMenu(this, p).open(); }
 
+    public void openServerUpdate(Player p) { new ServerUpdateMenu(this, p).open(); }
+
+    public void openBackups(Player p) { new BackupOverviewMenu(this, p).open(); }
+
+    public void openSettings(Player p) { new SettingsMenu(this, p).open(); }
+
     public void ask(Player p, TextPrompt prompt) { input.ask(p, prompt); }
 
     /** Vor jedem Klick: Plugin muss betriebsbereit sein, Doppelklicks werden gedrosselt. */

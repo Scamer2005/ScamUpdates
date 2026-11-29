@@ -24,6 +24,10 @@ class CraftyClientTest {
     final AtomicInteger restartStatus = new AtomicInteger(200);
     final AtomicReference<String> restartBody = new AtomicReference<>("{\"status\":\"ok\"}");
     final AtomicInteger restartCalls = new AtomicInteger();
+    final AtomicInteger stopCalls = new AtomicInteger();
+    final AtomicInteger startCalls = new AtomicInteger();
+    final AtomicInteger stopStatus = new AtomicInteger(200);
+    final AtomicInteger startStatus = new AtomicInteger(200);
     final AtomicReference<String> lastAuth = new AtomicReference<>();
     ScamLog log = new ScamLog(Logger.getLogger("test"), null);
 
@@ -42,6 +46,18 @@ class CraftyClientTest {
             lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"));
             if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "{}"); return; }
             send(ex, restartStatus.get(), restartBody.get());
+        });
+        server.createContext("/api/v2/servers/abc/action/stop_server", ex -> {
+            stopCalls.incrementAndGet();
+            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"));
+            if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "{}"); return; }
+            send(ex, stopStatus.get(), stopStatus.get() == 200 ? "{\"status\":\"ok\"}" : "{\"status\":\"error\"}");
+        });
+        server.createContext("/api/v2/servers/abc/action/start_server", ex -> {
+            startCalls.incrementAndGet();
+            lastAuth.set(ex.getRequestHeaders().getFirst("Authorization"));
+            if (!"POST".equals(ex.getRequestMethod())) { send(ex, 405, "{}"); return; }
+            send(ex, startStatus.get(), startStatus.get() == 200 ? "{\"status\":\"ok\"}" : "{\"status\":\"error\"}");
         });
         server.start();
         port = server.getAddress().getPort();
@@ -126,5 +142,19 @@ class CraftyClientTest {
         CraftyConfig cfg = new CraftyConfig(true, "https://c", "/api/v2", TOKEN, "abc", 3000, true, null, false, true);
         assertFalse(cfg.toString().contains(TOKEN));
         assertFalse(log.redact("Fehler bei Authorization: Bearer " + TOKEN).contains(TOKEN));
+    }
+
+    @Test
+    void stopAndStartUsePostAndReportFailuresCleanly() throws Exception {
+        CraftyClient c = client(TOKEN, "abc", port);
+        assertTrue(c.stopServer().ok());
+        assertTrue(c.startServer().ok());
+        assertEquals(1, stopCalls.get());
+        assertEquals(1, startCalls.get());
+
+        stopStatus.set(500);
+        startStatus.set(401);
+        assertEquals(CraftyClient.Status.REJECTED, c.stopServer().status());
+        assertEquals(CraftyClient.Status.AUTH_FAILED, c.startServer().status());
     }
 }

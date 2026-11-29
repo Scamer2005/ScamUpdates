@@ -27,6 +27,24 @@ public final class TestJars {
         return file;
     }
 
+    public static Path paperJar(Path file, String mcVersion, String payload) throws IOException {
+        Files.createDirectories(file.toAbsolutePath().getParent());
+        String manifest = "Manifest-Version: 1.0\nMain-Class: io.papermc.paperclip.Main\nImplementation-Version: "
+                + mcVersion + "\n";
+        String versionJson = "{\"id\":\"" + mcVersion + "\",\"name\":\"" + mcVersion + "\"}";
+        byte[] seed = (mcVersion + "|" + payload).getBytes(StandardCharsets.UTF_8);
+        byte[] filler = new byte[1600 + seed.length];
+        new java.util.Random(42L + payload.hashCode()).nextBytes(filler);
+        System.arraycopy(seed, 0, filler, 0, seed.length);
+        try (OutputStream os = Files.newOutputStream(file); ZipOutputStream zip = new ZipOutputStream(os)) {
+            put(zip, "META-INF/MANIFEST.MF", manifest.getBytes(StandardCharsets.UTF_8));
+            put(zip, "io/papermc/paperclip/Main.class", new byte[]{(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE});
+            put(zip, "version.json", versionJson.getBytes(StandardCharsets.UTF_8));
+            put(zip, "paper-data.bin", filler);
+        }
+        return file;
+    }
+
     public static void put(ZipOutputStream zip, String entry, byte[] data) throws IOException {
         zip.putNextEntry(new ZipEntry(entry));
         zip.write(data);

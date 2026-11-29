@@ -30,15 +30,22 @@ public final class PaperDownloads {
     }
 
     private final HttpService http;
+    private final String apiBase;
 
-    public PaperDownloads(HttpService http) { this.http = http; }
+    public PaperDownloads(HttpService http) { this(http, API); }
+
+    public PaperDownloads(HttpService http, String apiBase) {
+        this.http = http;
+        String base = (apiBase == null || apiBase.isBlank()) ? API : apiBase.trim();
+        this.apiBase = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+    }
 
     public List<String> versions() throws IOException, InterruptedException {
-        return parseVersions(http.getJson(API, Map.of()));
+        return parseVersions(http.getJson(apiBase, Map.of()));
     }
 
     public List<Build> builds(String version) throws IOException, InterruptedException {
-        return parseBuilds(http.getJson(API + "/versions/" + version.replaceAll("[^0-9A-Za-z._-]", "") + "/builds", Map.of()));
+        return parseBuilds(http.getJson(apiBase + "/versions/" + version.replaceAll("[^0-9A-Za-z._-]", "") + "/builds", Map.of()));
     }
 
     public Optional<Build> latestStable(String version) throws IOException, InterruptedException {

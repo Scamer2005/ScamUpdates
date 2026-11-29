@@ -1,11 +1,11 @@
 package de.scamupdates;
 
 import de.scamupdates.backup.BackupManager;
+import de.scamupdates.backup.ServerBackupManager;
 import de.scamupdates.commands.ScamCommand;
 import de.scamupdates.compat.CompatInfo;
 import de.scamupdates.config.ConfigManager;
 import de.scamupdates.crafty.ControlStatus;
-import de.scamupdates.crafty.CraftyClient;
 import de.scamupdates.crafty.CraftyCoordinator;
 import de.scamupdates.gui.GuiService;
 import de.scamupdates.history.HistoryStore;
@@ -33,6 +33,8 @@ import de.scamupdates.security.OperationLock;
 import de.scamupdates.security.Perm;
 import de.scamupdates.sources.SourceRegistry;
 import de.scamupdates.state.StateManager;
+import de.scamupdates.update.ServerUpdateService;
+import de.scamupdates.update.ServerUpdateStore;
 import de.scamupdates.update.Stager;
 import de.scamupdates.update.TransactionStore;
 import de.scamupdates.update.UpdateService;
@@ -56,7 +58,7 @@ public final class ScamUpdates extends JavaPlugin {
 
     /** Services, die im betriebsbereiten Zustand (ACTIVE oder ACTIVE_OFFLINE) existieren. */
     private record Services(HttpService http, SourceRegistry registry, MatchService matches, UpdateService updates,
-                            RollbackService rollback, RestartService restart) {}
+                            RollbackService rollback, RestartService restart, ServerUpdateService serverUpdates) {}
 
     private ScamLog log;
     private StateManager state;
@@ -66,7 +68,9 @@ public final class ScamUpdates extends JavaPlugin {
     private ExecutorService io;
     private ConfirmationManager confirmations;
     private BackupManager backups;
+    private ServerBackupManager serverBackups;
     private TransactionStore transactions;
+    private ServerUpdateStore serverUpdateStore;
     private Stager stager;
     private MatchStore matchStore;
     private Notifier notifier;
@@ -109,7 +113,9 @@ public final class ScamUpdates extends JavaPlugin {
         confirmations = new ConfirmationManager(System::currentTimeMillis, () -> config.confirmTtlSeconds(),
                 () -> config.maxPendingConfirmations(), () -> config.confirmCodeLength());
         backups = new BackupManager(pluginsDir.resolve("update-backup"), log);
+        serverBackups = new ServerBackupManager(data.resolve("server-backups"), log);
         transactions = new TransactionStore(data.resolve("transactions.yml"), log);
+        serverUpdateStore = new ServerUpdateStore(data.resolve("server-update.yml"), log);
         stager = new Stager(updateDir, backups);
         matchStore = new MatchStore(data.resolve("matches.yml"), log);
         ops = new OperationRegistry(data.resolve("operations.yml"), log);
@@ -214,7 +220,59 @@ public final class ScamUpdates extends JavaPlugin {
             restartCoordinator.setHistory(null);
         }
         restartCoordinator.setRestartService(restart);
-        this.services = new Services(http, registry, matches, updates, rollback, restart);
+        Path serverRoot = pluginsDir.getParent() != null ? pluginsDir.getParent() : pluginsDir;
+        ServerUpdateService serverUpdates = new ServerUpdateService(
+                state, config, log, http, paper, registry, matches, transactions, stager,
+                backups, serverBackups, serverUpdateStore, lock, ops, io,
+                serverRoot, pluginsDir, updateDir, getDataFolder().toPath().toAbsolutePath().normalize(),
+                craftyCoordinator);
+        serverUpdates.setConnectivity(connectivity);
+        serverUpdates.setQueue(queue);
+        if (config.historyEnabled()) serverUpdates.setHistory(history);
+        serverUpdates.setPluginCollector(PluginScanner::collectMetadata);
+        serverUpdates.setMcVersion(Bukkit::getMinecraftVersion);
+        serverUpdates.setPaperBuild(() -> compat.paperBuild());
+        serverUpdates.setBukkitCodeSource(ScamUpdates::bukkitCodeSource);
+        serverUpdates.setMainRunner(this::runMain);
+        serverUpdates.setShutdownAction(Bukkit::shutdown);
+        this.services = new Services(http, registry, matches, updates, rollback, restart, serverUpdates);
+    }
+
+    static Path bukkitCodeSource() {
+        try {
+            var cs = Bukkit.class.getProtectionDomain().getCodeSource();
+            if (cs != null && cs.getLocation() != null) {
+                return Path.of(cs.getLocation().toURI());
+            }
+        } catch (Exception ignored) {
+            // Fall back to JVM/script/root JAR detection
+        }
+        return null;
+    }
+
+    /** Wendet einzelne Aenderungen aus der Einstellungs-GUI ohne /reload auf laufende Komponenten an. */
+    public void onConfigUpdated(String changedPath) {
+        if (log != null) {
+            log.setDebug(config.raw("general.debug") instanceof Boolean b && b);
+            log.registerSecret(config.crafty().apiToken());
+            log.registerSecret(config.githubToken());
+        }
+        if (changedPath != null && changedPath.startsWith("restarts.") && restartCoordinator != null) {
+            restartCoordinator.onConfigReloaded(System.currentTimeMillis());
+        }
+        if (changedPath != null && changedPath.startsWith("crafty.") && craftyCoordinator != null) {
+            craftyCoordinator.reset(config.craftyEnabled());
+            if (config.craftyEnabled()) {
+                refreshControlStatus(null);
+            } else {
+                runMain(this::evaluateLocalRestart);
+            }
+        } else if (changedPath != null && changedPath.startsWith("local-restart.") && !config.craftyEnabled()) {
+            runMain(this::evaluateLocalRestart);
+        }
+        if (state != null && state.isOperational()) {
+            buildServices();
+        }
     }
 
     void dropServices() {
@@ -312,7 +370,9 @@ public final class ScamUpdates extends JavaPlugin {
     public ExecutorService io() { return io; }
     public ConfirmationManager confirmations() { return confirmations; }
     public BackupManager backups() { return backups; }
+    public ServerBackupManager serverBackups() { return serverBackups; }
     public TransactionStore transactions() { return transactions; }
+    public ServerUpdateStore serverUpdateStore() { return serverUpdateStore; }
     public Notifier notifier() { return notifier; }
     public StartupCoordinator startup() { return startup; }
     public OperationRegistry ops() { return ops; }
@@ -334,6 +394,7 @@ public final class ScamUpdates extends JavaPlugin {
     public ControlStatus controlStatus() { return craftyCoordinator == null ? ControlStatus.unknown(true) : craftyCoordinator.status(); }
 
     public UpdateService updates() { Services s = services; return s == null ? null : s.updates(); }
+    public ServerUpdateService serverUpdates() { Services s = services; return s == null ? null : s.serverUpdates(); }
     public MatchService matches() { Services s = services; return s == null ? null : s.matches(); }
     public RollbackService rollback() { Services s = services; return s == null ? null : s.rollback(); }
     public RestartService restart() { Services s = services; return s == null ? null : s.restart(); }

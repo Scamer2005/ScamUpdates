@@ -32,6 +32,12 @@ class CommandPolicyTest {
         assertEquals(Perm.QUEUE, req("queue", "later", "Foo"));
         assertEquals(Perm.UPDATE_SINGLE, req("single", "update", "Foo"));
         assertEquals(Perm.SCHEDULE, req("schedule", "onetime", "5m"));
+        assertEquals(Perm.UPDATE_SERVER, req("serverupdate"));
+        assertEquals(Perm.UPDATE_SERVER, req("serverupdate", "start", "1.21.11"));
+        assertEquals(Perm.CONFIG, req("settings"));
+        assertEquals(Perm.BACKUP, req("backup", "server", "list"));
+        assertEquals(Perm.BACKUP_DELETE, req("backup", "server", "delete", "srv-1"));
+        assertEquals(Perm.RESTORE, req("restore", "server", "srv-1"));
     }
 
     @Test
@@ -53,7 +59,8 @@ class CommandPolicyTest {
     @Test
     void onlyHarmlessCommandsWorkWhileDisabled() {
         for (String blocked : new String[]{"check", "download", "restore", "backup", "restart", "list",
-                "sources", "exclude", "include", "match", "pick", "queue", "single", "schedule", "confirm"}) {
+                "sources", "exclude", "include", "match", "pick", "queue", "single", "schedule",
+                "serverupdate", "settings", "confirm"}) {
             assertFalse(CommandPolicy.ALLOWED_WHEN_DISABLED.contains(blocked), blocked);
         }
         assertTrue(CommandPolicy.ALLOWED_WHEN_DISABLED.contains("status"));
@@ -93,7 +100,11 @@ class CommandPolicyTest {
         assertTrue(CommandPolicy.requiresOnline(new String[]{"queue", "check"}));
         assertTrue(CommandPolicy.requiresOnline(new String[]{"queue", "download"}));
         assertTrue(CommandPolicy.requiresOnline(new String[]{"queue", "update", "Vault"}));
+        assertTrue(CommandPolicy.requiresOnline(new String[]{"serverupdate", "plan", "1.21.11"}));
+        assertTrue(CommandPolicy.requiresOnline(new String[]{"serverupdate", "start", "26.3"}));
 
+        assertFalse(CommandPolicy.requiresOnline(new String[]{"serverupdate"}));
+        assertFalse(CommandPolicy.requiresOnline(new String[]{"settings"}));
         assertFalse(CommandPolicy.requiresOnline(new String[]{"queue"}));
         assertFalse(CommandPolicy.requiresOnline(new String[]{"queue", "list"}));
         assertFalse(CommandPolicy.requiresOnline(new String[]{"queue", "add", "Vault"}));
